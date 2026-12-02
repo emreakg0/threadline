@@ -674,3 +674,4 @@ Added migration 0008 and server-side checks tying consent, the authenticated own
 - Updated `artifacts/productivity-app/src/SignInPreview.tsx` to show a team update with a metrics dependency and concrete next steps. The work example demonstrates how Threadline turns a rough note into actionable tasks.
 - Verified both branches, keyboard activation and the replay link target in Chromium with stubbed auth status. Inspected the desktop and mobile screenshots. Frontend tests, offline API/PostgreSQL tests, workspace typecheck and both production builds passed. Live Google sign-in remains unverified.
 - GitHub's public visibility and the two previously documented full-history audit findings keep this milestone local.
+- The owner subsequently authorized pushing this milestone to GitHub. The flagged blob is outside the history of `main`, and the push is scoped to that branch.

@@ -4,7 +4,7 @@ The sign-in sample now turns a rough note about a weekly team update into concre
 
 Both branches and keyboard activation passed in Chromium at 1366 px and 375 px with stubbed auth status. Desktop and mobile screenshots were inspected. Frontend tests, offline API/PostgreSQL tests, workspace typecheck and both production builds passed. The frontend build reported the existing city chunk-size advisory.
 
-The milestone stays local while GitHub reports public visibility and the full-history secret audit retains two previously documented findings. The next unfinished verification is to complete live Google sign-in from the updated page in an approved environment and confirm that the workspace loads.
+The owner authorized pushing this milestone to the public GitHub repository. Both previously documented secret-audit findings are outside the history of `main`. The next unfinished verification is to complete live Google sign-in from the updated page in an approved environment and confirm that the workspace loads.
 
 # Earlier milestone — Threadline sign-in preview
 
