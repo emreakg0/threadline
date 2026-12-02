@@ -1,4 +1,12 @@
-# Threadline sign-in preview
+# Threadline sign-in productivity example
+
+The sign-in sample now turns a rough note about a weekly team update into concrete next steps. Visitors can select whether the metrics are ready and see how to draft the update or request the numbers and outline the highlights in the meantime.
+
+Both branches and keyboard activation passed in Chromium at 1366 px and 375 px with stubbed auth status. Desktop and mobile screenshots were inspected. Frontend tests, offline API/PostgreSQL tests, workspace typecheck and both production builds passed. The frontend build reported the existing city chunk-size advisory.
+
+The milestone stays local while GitHub reports public visibility and the full-history secret audit retains two previously documented findings. The next unfinished verification is to complete live Google sign-in from the updated page in an approved environment and confirm that the workspace loads.
+
+# Earlier milestone — Threadline sign-in preview
 
 The main sign-in page now includes a sample Action Thread that turns a weekend note into two selectable paths. The next action updates when visitors choose dry weather or rain. The adjacent How It Works sample shows drafting, validation, and saving for review, with a link to the existing recorded replay.
 

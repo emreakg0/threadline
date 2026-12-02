@@ -4,14 +4,14 @@ import "./sign-in-preview.css";
 
 const branches = [
   {
-    condition: "Dry weather",
-    action: "Go for a hike",
-    next: "Check trail conditions and pick a route.",
+    condition: "Metrics ready",
+    action: "Draft the update",
+    next: "Summarize what changed since last week.",
   },
   {
-    condition: "Rain",
-    action: "Visit the museum",
-    next: "Check museum hours and book tickets.",
+    condition: "Metrics pending",
+    action: "Request the numbers",
+    next: "Message the metrics owner, then draft the highlights.",
   },
 ];
 
@@ -24,12 +24,12 @@ export function SignInPreview() {
         <h2 id="sample-thread-heading">
           <WorkspaceIcon name="branch" /> Sample Action Thread
         </h2>
-        <h3>Plan Saturday with friends</h3>
-        <p className="tl-sample-note">“Let’s go hiking on Saturday. If it rains, let’s visit the museum.”</p>
+        <h3>Send the weekly team update</h3>
+        <p className="tl-sample-note">“Team update due Friday. Use the latest metrics if they’re ready. If we’re still waiting, ask for the numbers and draft the highlights.”</p>
 
         <div className="tl-sample-graph">
           <p className="tl-sample-decision" id="sample-thread-decision">
-            <WorkspaceIcon name="branch" /> Will it rain on Saturday?
+            <WorkspaceIcon name="branch" /> Are this week’s metrics ready?
           </p>
           <ul className="tl-sample-branches" aria-labelledby="sample-thread-decision">
             {branches.map(({ condition, action }, index) => (
@@ -57,7 +57,7 @@ export function SignInPreview() {
           <WorkspaceIcon name="trace" /> How It Works
         </h2>
         <ol className="tl-sample-stages">
-          <li><strong>Draft</strong>Turn the note into a decision with two paths.</li>
+          <li><strong>Draft</strong>Turn the brain dump into tasks for each outcome.</li>
           <li><strong>Validate</strong>Check that both paths lead to a next step.</li>
           <li><strong>Save</strong>Keep the draft ready for your review.</li>
         </ol>

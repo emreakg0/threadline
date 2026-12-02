@@ -668,3 +668,9 @@ Added migration 0008 and server-side checks tying consent, the authenticated own
 - Added `SignInPreview.tsx` and `sign-in-preview.css` to show visitors how a note becomes a branching plan and what happens during processing. The preview needs only the public illustration and local selection state. It shares the workspace icons and theme.
 - Added the preview alongside the existing sign-in controls in `App.tsx` and reused the recorded `/demo` route from `PublicPages.tsx`.
 - Chromium visual and interaction checks passed on desktop and mobile with stubbed auth status. Frontend and security tests, offline API/PostgreSQL tests, workspace typecheck, and both release builds passed. Live OAuth remains unverified. GitHub's public visibility and the existing full-history audit findings keep the milestone local.
+
+### 2026-12-02 — Productivity example on sign-in
+
+- Updated `artifacts/productivity-app/src/SignInPreview.tsx` to show a team update with a metrics dependency and concrete next steps. The work example demonstrates how Threadline turns a rough note into actionable tasks.
+- Verified both branches, keyboard activation and the replay link target in Chromium with stubbed auth status. Inspected the desktop and mobile screenshots. Frontend tests, offline API/PostgreSQL tests, workspace typecheck and both production builds passed. Live Google sign-in remains unverified.
+- GitHub's public visibility and the two previously documented full-history audit findings keep this milestone local.

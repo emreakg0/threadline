@@ -1,6 +1,6 @@
 # Threadline project status
 
-Last inspection was 2026-12-02 UTC. See [How It Works provenance, clarification UX, Gemini labels, and input screening](#2026-12-02--how-it-works-provenance-clarification-ux-gemini-labels-and-input-screening) for current status and the next task.
+Last inspection was 2026-12-02 UTC. See [Productivity example on sign-in](#2026-12-02--productivity-example-on-sign-in) for current status and the next task.
 
 ## Version control and backup
 
@@ -600,3 +600,9 @@ The release supports an opt-in using the existing Gemini key and one verified Go
 - The signed-out home shows an interactive sample Action Thread and an overview of drafting, validation, and saving for review. Its replay link opens the existing public recording. The example uses synthetic content and local state.
 - Desktop and mobile Chromium checks passed at 1366 px and 375 px with stubbed auth status. Both branches, keyboard activation, the public replay, and sign-in retry and unavailable states were exercised. Frontend and security tests, offline API/PostgreSQL tests, typecheck, and release builds passed.
 - GitHub still reports public visibility, and the full-history secret audit still flags the two previously documented findings. The milestone stays local. The next unfinished verification is live Google sign-in from the updated page in an approved environment. See [RESULT.md](RESULT.md).
+
+## 2026-12-02 — Productivity example on sign-in
+
+- The signed-out Action Thread uses a rough note about a weekly team update. Visitors can draft the update with available metrics or request the numbers and draft the highlights while waiting.
+- Chromium checks and screenshot inspection passed at 1366 px and 375 px with stubbed auth status. Both branch selections, keyboard activation and the replay link target passed. Frontend tests, offline API/PostgreSQL tests, workspace typecheck and both production builds passed. The frontend build reported the existing city chunk-size advisory.
+- The milestone stays local while GitHub reports public visibility and the full-history audit flags two previously documented findings. The next unfinished verification is to open the updated sign-in page in an approved environment, complete Google consent with the registered account and confirm that the workspace loads. See [RESULT.md](RESULT.md).
