@@ -10,9 +10,9 @@ production: this workspace's development workflow also carries that label.
 closed despite valid development configuration. Safe startup diagnostics showed
 the platform label was production while the service's NODE_ENV was not.
 
-**How to apply:** Deny a service with NODE_ENV=production and confirm safe gate
-status in the actual managed workflow rather than assuming an agent shell has
-the same environment.
+**How to apply:** Use the service's own runtime mode and current explicit
+authorization policy. Confirm safe gate status in the actual managed workflow
+rather than assuming an agent shell has the same environment.
 
 Keep beta approval values and key fingerprints in Replit Secrets or secure
 Git-ignored, deployment-excluded runtime configuration, never non-secret
