@@ -118,6 +118,22 @@ const empty = await loadTrace(id, async (p) =>
       : { events: [], has_more: false, next_sequence: 0 },
 );
 assert.equal(empty.events.length, 0);
+const withProvenance = await loadTrace(id, async (p) =>
+  p.endsWith(id)
+    ? {
+        run: {
+          ...run,
+          provider: "gemini",
+          document_title: "Calc 2 Study Plan",
+          provider_dispatched: true,
+        },
+      }
+    : read(p),
+);
+assert.equal(withProvenance.run.document_title, "Calc 2 Study Plan");
+assert.equal(withProvenance.run.provider_dispatched, true);
+assert.equal(empty.run.document_title, undefined);
+assert.equal(empty.run.provider_dispatched, undefined);
 await assert.rejects(
   loadTrace(id, async (p) =>
     p.includes("/events")

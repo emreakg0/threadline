@@ -13,11 +13,18 @@ export type ThreadSummary = {
   state: State;
   plan_status: ActionThread["status"];
   goal: ActionThread["goal"];
+  document_id?: string;
+  document_title?: string;
+  source_revision?: number;
 };
 export type ThreadDetail = {
   id: string;
   graph: ActionThread;
   provider: "gemini" | "mock";
+  document_id?: string;
+  document_title?: string;
+  source_revision?: number;
+  source_archived?: boolean;
 };
 export type ThreadEvent = {
   version: number;

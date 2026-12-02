@@ -439,6 +439,7 @@ try {
   );
   // Historical planning traces are read from storage without validating old provider output.
   const historicalId = randomUUID();
+  const dispatchedHistoricalId = randomUUID();
   const { transaction, appendEvent } = await import("./extraction/lifecycle");
   await transaction(async (c) => {
     await c.query(
@@ -449,6 +450,13 @@ try {
       [historicalId, users[0], initial.source.id, id],
     );
     await appendEvent(c, historicalId, "failed", { code: "EVIDENCE_MISMATCH" });
+    await c.query(
+      `INSERT INTO threadline_runs(id,user_id,source_revision_id,document_id,idempotency_key,
+          pipeline_version,schema_version,provider,model,prompt_version,status,error_code,production_consented_at,production_dispatched_at,started_at,completed_at)
+       VALUES($1::uuid,$2,$3,$4,$1::uuid::text,'plan-2',2,'gemini','gemini-3.5-flash-lite','grounded-plan-6',
+              'failed','PROVIDER_FAILED',now(),now(),now(),now())`,
+      [dispatchedHistoricalId, users[0], initial.source.id, id],
+    );
   });
   // A fresh HTTP server reads persisted data, not process-local document state.
   await new Promise<void>((resolve, reject) =>
@@ -467,10 +475,42 @@ try {
   const { run: historical } = (await (
     await request(historicalPath)
   ).json()) as unknown as {
-    run: { prompt_version: string; error_code: string };
+    run: {
+      prompt_version: string;
+      error_code: string;
+      document_title?: string | null;
+      provider_dispatched?: boolean;
+    };
   };
   assert.equal(historical.prompt_version, "grounded-plan-3");
   assert.equal(historical.error_code, "EVIDENCE_MISMATCH");
+  assert.equal(historical.document_title, "Only rename");
+  assert.equal(historical.provider_dispatched, false);
+  const { run: dispatchedHistorical } = (await (
+    await request("/extractions/" + dispatchedHistoricalId)
+  ).json()) as unknown as {
+    run: {
+      document_title?: string | null;
+      provider_dispatched?: boolean;
+    };
+  };
+  assert.equal(dispatchedHistorical.document_title, "Only rename");
+  assert.equal(dispatchedHistorical.provider_dispatched, true);
+  const listedRuns = (await (await request("/extractions")).json()) as unknown as {
+    runs: {
+      id: string;
+      document_title?: string | null;
+      source_revision?: number | null;
+      provider_dispatched?: boolean;
+    }[];
+  };
+  const listedHistorical = listedRuns.runs.find((item) => item.id === historicalId);
+  assert.equal(listedHistorical?.document_title, "Only rename");
+  assert.equal(listedHistorical?.source_revision, 1);
+  assert.equal(listedHistorical?.provider_dispatched, false);
+  const listedDispatched = listedRuns.runs.find((item) => item.id === dispatchedHistoricalId);
+  assert.equal(listedDispatched?.document_title, "Only rename");
+  assert.equal(listedDispatched?.provider_dispatched, true);
   const historicalEvents = await (
     await request(historicalPath + "/events")
   ).json();

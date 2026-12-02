@@ -18,7 +18,10 @@ function publicRun({
   production_dispatched_at,
   ...run
 }: Record<string, unknown>) {
-  return run;
+  return {
+    ...run,
+    provider_dispatched: Boolean(production_dispatched_at),
+  };
 }
 export function planningAdmission(mode: "gemini" | "mock") {
   const router = Router();
@@ -133,13 +136,16 @@ router.get("/", async (req, res) => {
   }
   const rows = (
     await pool.query(
-      `SELECT r.*,
+      `SELECT r.*, d.title AS document_title, s.revision AS source_revision,
+        d.archived_at IS NOT NULL AS source_archived,
         CASE WHEN r.schema_version=2 AND r.status='succeeded' THEN (
           SELECT count(*)::int FROM threadline_plan_actions p
           JOIN threadline_knowledge_blocks b ON b.id=p.block_id AND b.user_id=p.user_id
           WHERE b.originating_run_id=r.id AND b.user_id=r.user_id
         ) END AS action_count
        FROM threadline_runs r
+       JOIN threadline_documents d ON d.id=r.document_id AND d.user_id=r.user_id
+       JOIN threadline_source_revisions s ON s.id=r.source_revision_id AND s.document_id=r.document_id AND s.user_id=r.user_id
        WHERE r.user_id=$1 AND ($2::uuid IS NULL OR r.source_revision_id=$2)
        ORDER BY r.created_at DESC, r.id DESC LIMIT 51 OFFSET $3`,
       [res.locals.userId, req.query.source_revision_id ?? null, offset],
@@ -261,7 +267,7 @@ router.get("/:id", async (req, res) => {
   }
   const run = (
     await pool.query(
-      `SELECT r.*, s.revision AS source_revision, d.archived_at IS NOT NULL AS source_archived
+      `SELECT r.*, s.revision AS source_revision, d.title AS document_title, d.archived_at IS NOT NULL AS source_archived
         FROM threadline_runs r JOIN threadline_source_revisions s
           ON s.id=r.source_revision_id AND s.user_id=r.user_id
         JOIN threadline_documents d ON d.id=r.document_id AND d.user_id=r.user_id

@@ -35,7 +35,8 @@ export async function persistActionThread(c: Client, run: Claim, graph: ActionTh
 
 export async function getActionThread(user: string, id: string) {
   const result = await pool.query(
-    `SELECT t.id, t.source_revision_id, t.created_at, r.document_id, r.provider,
+    `SELECT t.id, t.source_revision_id, t.created_at, r.document_id, d.title AS document_title,
+       d.archived_at IS NOT NULL AS source_archived, s.revision AS source_revision, r.provider,
        t.context || jsonb_build_object(
          'schema_version',t.schema_version,'status',t.plan_status,'entry_node_id',t.entry_node_id,
          'nodes',COALESCE((SELECT jsonb_agg(
@@ -48,6 +49,8 @@ export async function getActionThread(user: string, id: string) {
        p.state, p.version
      FROM threadline_action_threads t
      JOIN threadline_runs r USING (id,user_id)
+     JOIN threadline_documents d ON d.id=r.document_id AND d.user_id=r.user_id
+     JOIN threadline_source_revisions s ON s.id=t.source_revision_id AND s.document_id=r.document_id AND s.user_id=t.user_id
      JOIN threadline_action_thread_progress p ON p.thread_id=t.id AND p.user_id=t.user_id
      WHERE t.id=$1 AND t.user_id=$2`,
     [id, user],
@@ -58,8 +61,13 @@ export async function getActionThread(user: string, id: string) {
 export async function listActionThreads(user: string, offset: number) {
   const { rows } = await pool.query(
     `SELECT t.id,t.source_revision_id,t.created_at,t.plan_status,t.schema_version,
+       r.document_id,d.title AS document_title,d.archived_at IS NOT NULL AS source_archived,
+       s.revision AS source_revision,
        t.context->'goal' AS goal,p.state,p.version
      FROM threadline_action_threads t
+     JOIN threadline_runs r USING (id,user_id)
+     JOIN threadline_documents d ON d.id=r.document_id AND d.user_id=r.user_id
+     JOIN threadline_source_revisions s ON s.id=t.source_revision_id AND s.document_id=r.document_id AND s.user_id=t.user_id
      JOIN threadline_action_thread_progress p ON p.thread_id=t.id AND p.user_id=t.user_id
      WHERE t.user_id=$1 ORDER BY t.created_at DESC,t.id DESC LIMIT 51 OFFSET $2`,
     [user, offset],

@@ -2,6 +2,27 @@ import { useEffect, useRef, useState } from "react";
 import { history, loadTrace, type Run, type Trace } from "./trace";
 import { ExecutionReplay } from "./ExecutionReplay";
 import "./execution.css";
+function operationLabel(schemaVersion?: number) {
+  if (schemaVersion === 3) return "Action Thread";
+  if (schemaVersion === 2) return "AI Action Plan";
+  return "Extraction";
+}
+
+function providerLabel(r: Run) {
+  if (r.provider === "mock") return "Mock adapter";
+  if (r.provider !== "gemini") return r.provider;
+  if (r.provider_dispatched === true)
+    return r.status === "succeeded"
+      ? "Gemini · response recorded"
+      : "Gemini · request recorded";
+  if (r.provider_dispatched === false) {
+    if (r.status === "queued") return "Gemini · queued";
+    if (r.status === "running") return "Gemini · preparing";
+    return "Gemini · not dispatched";
+  }
+  return "Gemini · recorded run";
+}
+
 export function HowItWorks({ runId }: { runId: string | null }) {
   const [runs, setRuns] = useState<Run[]>([]),
     [next, setNext] = useState<number | null>(null),
@@ -96,22 +117,26 @@ export function HowItWorks({ runId }: { runId: string | null }) {
             </p>
           )}
           <div className="execution-run-list">
-            {runs.map((r) => (
-              <a
-                key={r.id}
-                href={"#capture/run/" + r.id}
-                aria-current={r.id === runId ? "page" : undefined}
-              >
-                <strong>{r.status}</strong>
-                <span>
-                  {r.provider === "mock"
-                    ? "Mock adapter"
-                    : "Gemini disabled / unverified"}
-                </span>
-                <small>{new Date(r.created_at).toLocaleString()}</small>
-                <code>{r.id.slice(0, 8)}</code>
-              </a>
-            ))}
+            {runs.map((r) => {
+              const title = r.document_title?.trim() || "Saved brain dump";
+              return (
+                <a
+                  key={r.id}
+                  href={"#capture/run/" + r.id}
+                  aria-current={r.id === runId ? "page" : undefined}
+                >
+                  <span className="execution-run-title" title={title}>
+                    {title}
+                  </span>
+                  <strong>
+                    {operationLabel(r.schema_version)} · {r.status}
+                  </strong>
+                  <span>{providerLabel(r)}</span>
+                  <small>{new Date(r.created_at).toLocaleString()}</small>
+                  <code>{r.id.slice(0, 8)}</code>
+                </a>
+              );
+            })}
           </div>
           {next !== null && (
             <button
@@ -162,8 +187,8 @@ export function HowItWorks({ runId }: { runId: string | null }) {
               {["queued", "running"].includes(trace.run.status) && (
                 <p>
                   Stored status: {trace.run.status}. Refresh is bounded to 30
-                  reads; use Refresh records afterward. This is not evidence of
-                  a live Gemini call.
+                  reads; use Refresh records afterward. This reflects saved
+                  database records, not a live provider connection.
                 </p>
               )}
             </>

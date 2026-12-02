@@ -4,10 +4,12 @@ export type Run = {
   id: string;
   status: string;
   provider: string;
+  provider_dispatched?: boolean;
   model: string;
   schema_version?: number;
   source_revision_id: string;
   document_id?: string;
+  document_title?: string;
   source_revision?: number;
   source_archived?: boolean;
   created_at: string;
@@ -74,6 +76,9 @@ export function run(v: unknown): Run {
     id: str(v.id),
     status: str(v.status),
     provider: str(v.provider),
+    ...(typeof v.provider_dispatched === "boolean"
+      ? { provider_dispatched: v.provider_dispatched }
+      : {}),
     model: str(v.model),
     ...(typeof v.schema_version === "number" &&
     Number.isSafeInteger(v.schema_version) &&
@@ -82,6 +87,9 @@ export function run(v: unknown): Run {
       : {}),
     source_revision_id: str(v.source_revision_id),
     document_id: typeof v.document_id === "string" && /^[0-9a-f-]{36}$/i.test(v.document_id) ? v.document_id : undefined,
+    ...(typeof v.document_title === "string" && v.document_title.length <= 300
+      ? { document_title: v.document_title }
+      : {}),
     source_archived: v.source_archived === true,
     source_revision: typeof v.source_revision === "number" && Number.isSafeInteger(v.source_revision)
       ? v.source_revision : undefined,

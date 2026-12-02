@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../api";
+import { documents } from "../documents-api";
 import { WorkspaceIcon } from "../WorkspaceIcon";
 import {
   getProgress, getThread, listThreads, submitProgress, threadsRoute, threadStatus,
@@ -60,14 +61,26 @@ function ThreadIndex() {
       <a className="tl-text-link" href="#capture">Go to Brain Dump</a>
     </section>}
     {threads.length > 0 && <ul className="tl-thread-index">
-      {threads.map((thread) => <li key={thread.id}>
-        <a href={threadsRoute + "/" + thread.id}>
-          <span className="tl-thread-index-icon"><WorkspaceIcon name="branch" /></span>
-          <span><strong>{thread.goal?.text ?? "Clarify this plan"}</strong><small>{new Date(thread.created_at).toLocaleDateString(undefined, { dateStyle: "medium" })}</small></span>
-          <span className="tl-thread-status" data-state={thread.state}>{threadStatus(thread.state, thread.plan_status === "needs_clarification")}</span>
-          <WorkspaceIcon name="arrow" />
-        </a>
-      </li>)}
+      {threads.map((thread) => {
+        const title = thread.plan_status === "needs_clarification"
+          ? (thread.document_title ?? thread.goal?.text ?? "Untitled brain dump")
+          : (thread.goal?.text ?? thread.document_title ?? "Untitled brain dump");
+        return <li key={thread.id}>
+          <a href={threadsRoute + "/" + thread.id}>
+            <span className="tl-thread-index-icon"><WorkspaceIcon name="branch" /></span>
+            <span>
+              <strong>{title}</strong>
+              <small>
+                {thread.document_title && thread.document_title !== title ? `${thread.document_title} · ` : ""}
+                {thread.source_revision !== undefined ? `Revision ${thread.source_revision} · ` : ""}
+                {new Date(thread.created_at).toLocaleDateString(undefined, { dateStyle: "medium" })}
+              </small>
+            </span>
+            <span className="tl-thread-status" data-state={thread.state}>{threadStatus(thread.state, thread.plan_status === "needs_clarification")}</span>
+            <WorkspaceIcon name="arrow" />
+          </a>
+        </li>;
+      })}
     </ul>}
     {threads.length > 0 && offset !== null && !error && <button disabled={paging} onClick={() => load(offset)}>
       {paging ? "Loading…" : "Load more threads"}
@@ -87,6 +100,10 @@ function ThreadWorkspace({ id }: { id: string }) {
   const [selection, setSelection] = useState<string | null>(null);
   const [view, setView] = useState<"graph" | "list" | null>(null);
   const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 760px)").matches);
+  const [answer, setAnswer] = useState("");
+  const [savingAnswer, setSavingAnswer] = useState(false);
+  const [answerError, setAnswerError] = useState("");
+  const [savedRevision, setSavedRevision] = useState<number | null>(null);
   const inFlight = useRef(false);
   const mounted = useRef(true);
   const inspector = useRef<HTMLHeadingElement>(null);
@@ -178,6 +195,33 @@ function ThreadWorkspace({ id }: { id: string }) {
     requestAnimationFrame(() => inspector.current?.focus({ preventScroll: !narrow }));
   }
 
+  async function saveClarification(event: React.FormEvent) {
+    event.preventDefault();
+    const text = answer.trim();
+    if (!detail?.document_id || !text || savingAnswer) return;
+    setSavingAnswer(true);
+    setAnswerError("");
+    try {
+      const currentDoc = await documents.get(detail.document_id);
+      if (currentDoc.archived_at) {
+        setAnswerError("This brain dump is archived. Open it to restore before saving a new revision.");
+        return;
+      }
+      const nextSource = currentDoc.source.source_text.trimEnd() + "\n\nClarification:\n" + text;
+      if (nextSource.length > 20000) {
+        setAnswerError("Adding this text exceeds the 20,000-character limit. Edit the brain dump directly instead.");
+        return;
+      }
+      const updated = await documents.update(currentDoc.id, currentDoc.version, { source_text: nextSource });
+      setAnswer("");
+      setSavedRevision(updated.source.revision);
+    } catch (cause) {
+      setAnswerError(cause instanceof Error ? cause.message : "Could not save a new revision. Try revising the brain dump directly.");
+    } finally {
+      setSavingAnswer(false);
+    }
+  }
+
   if (error || !detail || !snapshot) return <div className="tl-content tl-threads">
     <a className="tl-text-link tl-thread-back" href={threadsRoute}>← All Action Threads</a>
     {error ? <div className="tl-error" role="alert">{error}
@@ -202,7 +246,14 @@ function ThreadWorkspace({ id }: { id: string }) {
     <header className="tl-thread-heading">
       <div>
         <span className="tl-thread-status" data-state={state}>{threadStatus(state, clarification)}</span>
-        <h1>{graph.goal?.text ?? "Clarify this plan"}</h1>
+        <h1>
+          {clarification
+            ? (detail.document_title ?? graph.goal?.text ?? "Untitled brain dump")
+            : (graph.goal?.text ?? detail.document_title ?? "Untitled brain dump")}
+        </h1>
+        {clarification && graph.goal?.text && detail.document_title && graph.goal.text !== detail.document_title && (
+          <p className="tl-thread-subtitle">{graph.goal.text}</p>
+        )}
       </div>
       {state === "pending" && <div className="tl-thread-buttons tl-thread-review">
         <button className="tl-thread-secondary" disabled={locked} onClick={() => operate({ operation: "reject" })}>Reject thread</button>
@@ -223,6 +274,51 @@ function ThreadWorkspace({ id }: { id: string }) {
     {clarification ? <section className="tl-thread-clarification">
       <h2>Questions to resolve</h2>
       <ul>{graph.missing_information.map((item, index) => <li key={index}>{item}</li>)}</ul>
+      {detail.document_id && (
+        <div className="tl-thread-clarify-actions">
+          <a className="tl-text-link" href={"#capture/document/" + detail.document_id}>
+            Revise original brain dump{detail.source_revision !== undefined ? ` (Revision ${detail.source_revision})` : ""}
+          </a>
+          {detail.source_archived ? (
+            <p className="tl-thread-clarify-note">
+              This brain dump is archived. Restore it before saving a new revision.
+            </p>
+          ) : (
+            <form className="tl-thread-clarify-form" onSubmit={(event) => void saveClarification(event)}>
+              <label htmlFor="tl-clarify-answer">
+                Answer these questions to save a new brain dump revision
+              </label>
+              <textarea
+                id="tl-clarify-answer"
+                rows={3}
+                maxLength={10000}
+                value={answer}
+                readOnly={savingAnswer}
+                placeholder="Add the missing goal, scope, or details. Your original revision and this record remain unchanged."
+                onChange={(event) => setAnswer(event.target.value)}
+              />
+              <div className="tl-thread-buttons">
+                <button type="submit" className="tl-primary" disabled={savingAnswer || !answer.trim()}>
+                  {savingAnswer ? "Saving revision…" : "Save as new revision"}
+                </button>
+              </div>
+              {answerError && <p className="tl-error" role="alert">{answerError}</p>}
+              {savedRevision !== null && (
+                <div className="tl-thread-clarify-saved" role="status">
+                  <p>
+                    Saved as revision {savedRevision}. This Action Thread stays unchanged; review and consent to generate a new Action Thread from the updated brain dump.
+                  </p>
+                  <a className="tl-review-link" href={"#capture/document/" + detail.document_id}>
+                    <WorkspaceIcon name="capture" />
+                    <span>Open revision {savedRevision} to generate</span>
+                    <WorkspaceIcon name="arrow" />
+                  </a>
+                </div>
+              )}
+            </form>
+          )}
+        </div>
+      )}
       <ThreadContext graph={graph} />
     </section> : <>
       <div className="tl-thread-view" aria-label="Thread view">

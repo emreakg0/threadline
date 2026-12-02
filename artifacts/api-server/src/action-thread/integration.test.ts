@@ -70,7 +70,15 @@ const submission = (document: Document) => ({
 type Job = { id: string; status: string; schema_version: number };
 const enqueue = (body: ReturnType<typeof submission>) =>
   request<Job>(mockRoute, 202, { method: "POST", body });
-const detail = (id: string, user = 0) => request<{ graph: ActionThread; source_revision_id: string; provider: string }>(`${route}/${id}`, 200, { user });
+const detail = (id: string, user = 0) => request<{
+  graph: ActionThread;
+  source_revision_id: string;
+  provider: string;
+  document_id?: string | null;
+  document_title?: string | null;
+  source_revision?: number | null;
+  source_archived?: boolean;
+}>(`${route}/${id}`, 200, { user });
 type Progress = Awaited<ReturnType<typeof readProgress>>;
 const progress = (id: string, after = 0) => request<Progress>(`${route}/${id}/progress?after_version=${after}`, 200);
 const withVersion = (operation: ThreadOperation, version: number) => ({
@@ -137,6 +145,10 @@ try {
   assert.deepEqual(original.graph, validateActionThread(JSON.stringify(calcPlan()), calcSource));
   assert.equal(original.provider, "mock");
   assert.equal(original.source_revision_id, doc.source.id);
+  assert.equal(original.document_id, doc.id);
+  assert.equal(original.document_title, "Synthetic source");
+  assert.equal(original.source_revision, 1);
+  assert.equal(original.source_archived, false);
   const trace = await request<{ events: { event_type: string }[] }>(`/extractions/${job.id}/events`, 200);
   assert.equal(trace.events.length, 11);
   assert.equal(trace.events.at(-1)?.event_type, "completed");
@@ -153,14 +165,26 @@ try {
   const distinct = await detail(portfolio.id);
   assert.notEqual(distinct.graph.goal?.text, original.graph.goal?.text);
   assert.deepEqual(distinct.graph, validateActionThread(JSON.stringify(portfolioPlan()), portfolioSource));
-  assert.equal((await request<{ threads: unknown[] }>(route, 200)).threads.length, 2);
+  const listedThreads = await request<{
+    threads: {
+      id: string;
+      document_id: string | null;
+      document_title: string | null;
+      source_revision: number | null;
+      source_archived: boolean;
+    }[];
+  }>(route, 200);
+  assert.equal(listedThreads.threads.length, 2);
+  assert.ok(listedThreads.threads.every((item) => item.document_title === "Synthetic source" && item.source_revision === 1 && item.source_archived === false && Boolean(item.document_id)));
   assert.equal((await request<{ threads: unknown[] }>(route, 200, { user: 1 })).threads.length, 0);
   for (const suffix of ["", "/progress"]) await request(`${route}/${job.id}${suffix}`, 404, { user: 1 });
   await request(`/extractions/${job.id}/events`, 404, { user: 1 });
 
   await request(`/documents/${doc.id}`, 200, { method: "PATCH", body: { version: doc.version, source_text: "A revised brain dump." } });
-  assert.equal((await detail(job.id)).source_revision_id, doc.source.id);
-  assert.deepEqual((await detail(job.id)).graph, original.graph);
+  const afterRevise = await detail(job.id);
+  assert.equal(afterRevise.source_revision_id, doc.source.id);
+  assert.equal(afterRevise.source_revision, 1);
+  assert.deepEqual(afterRevise.graph, original.graph);
   await assert.rejects(pool.query("UPDATE threadline_source_revisions SET source_text='Mutated' WHERE id=$1", [doc.source.id]), { code: "23514" });
   await assert.rejects(pool.query("UPDATE threadline_action_thread_nodes SET title='Mutated' WHERE thread_id=$1", [job.id]), { code: "23514" });
   await assert.rejects(pool.query("INSERT INTO threadline_action_thread_edges VALUES($1,$2,'derive-basics','review',20,'next',NULL,NULL)", [job.id, users[1]]), { code: "23503" });

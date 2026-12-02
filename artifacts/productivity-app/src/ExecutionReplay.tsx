@@ -134,17 +134,42 @@ export function ExecutionReplay({ trace, demo = false }: { trace: Trace; demo?: 
         <span className="execution-provenance">
           {trace.run.provider === "mock"
             ? "MOCK ADAPTER · NOT GEMINI"
-            : trace.run.provider.toUpperCase() + " · RECORDED RUN"}
+            : trace.run.provider === "gemini" && trace.run.provider_dispatched === true
+              ? "GEMINI · RECORDED DISPATCH"
+              : trace.run.provider === "gemini" && trace.run.provider_dispatched === false
+                ? "GEMINI · NOT DISPATCHED"
+                : trace.run.provider.toUpperCase() + " · RECORDED RUN"}
         </span>
         <strong>
           {trace.run.status}
           {trace.run.error_code ? " · " + trace.run.error_code : ""}
         </strong>
         <span>
-          {trace.run.schema_version === 2 && "Action planning · schema v2 · "}
+          {trace.run.schema_version === 3
+            ? "Action Thread · schema v3 · "
+            : trace.run.schema_version === 2
+              ? "AI Action Plan · schema v2 · "
+              : trace.run.schema_version === 1
+                ? "Extraction · schema v1 · "
+                : ""}
           {trace.run.model}
         </span>
       </div>
+      {(trace.run.document_title || trace.run.source_revision !== undefined || (!demo && document)) && (
+        <div className="execution-source-context">
+          {trace.run.document_title && (
+            <strong className="execution-source-title" title={trace.run.document_title}>
+              {trace.run.document_title}
+            </strong>
+          )}
+          {trace.run.source_revision !== undefined && (
+            <span>Revision {trace.run.source_revision}</span>
+          )}
+          {!demo && document && (
+            <a href={"#capture/document/" + document}>Open saved brain dump</a>
+          )}
+        </div>
+      )}
       {trace.warnings.map((w) => (
         <p className="tl-error" role="status" key={w}>
           {w}

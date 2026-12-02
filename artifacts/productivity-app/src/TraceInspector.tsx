@@ -29,8 +29,29 @@ export function TraceInspector({
       <p>Stored metadata · read only</p>
       <dl>
         {!demo && <>
+          {trace.run.document_title && <>
+            <dt>Brain dump</dt>
+            <dd>
+              {trace.run.document_id ? (
+                <a href={"#capture/document/" + trace.run.document_id}>
+                  {trace.run.document_title}
+                </a>
+              ) : (
+                trace.run.document_title
+              )}
+            </dd>
+          </>}
           <dt>Source revision</dt>
-          <dd>{trace.run.source_revision_id}</dd>
+          <dd>
+            {trace.run.source_revision !== undefined
+              ? `Revision ${trace.run.source_revision} · `
+              : ""}
+            {trace.run.source_revision_id}
+          </dd>
+          {trace.run.provider === "gemini" && typeof trace.run.provider_dispatched === "boolean" && <>
+            <dt>Provider request sent</dt>
+            <dd>{trace.run.provider_dispatched ? "Yes (recorded dispatch)" : "No (stopped before send)"}</dd>
+          </>}
         </>}
         {event && (
           <>

@@ -1,6 +1,6 @@
 # Threadline project status
 
-Last inspection was 2026-12-02 UTC. See [Action Thread status and Action Plan reliability fixes](#2026-12-02--action-thread-status-and-action-plan-reliability-fixes) for current AI status and the next task.
+Last inspection was 2026-12-02 UTC. See [How It Works provenance, clarification UX, Gemini labels, and input screening](#2026-12-02--how-it-works-provenance-clarification-ux-gemini-labels-and-input-screening) for current status and the next task.
 
 ## Version control and backup
 
@@ -580,3 +580,10 @@ The release supports an opt-in using the existing Gemini key and one verified Go
 - Automated verification: offline API suites (`test:authorization`, `test:action-thread` 39/39, `test:action-thread:integration`, `focus.integration.ts`, `documents.integration.ts`, `extraction.test.ts`, `durable.test.ts`), frontend tests, frontend security tests, workspace typecheck, and frontend/API builds pass.
 - Not verified: live Gemini requests (`gemini-3.5-flash-lite`) or signed-in browser checks; no deployment or production DB migrations run.
 - Next task: confirm push destination visibility (`gh repo view emreakg0/threadline --json isPrivate` currently reports `false`), redeploy with owner approval, and verify live Action Thread and Action Plan generation.
+
+## 2026-12-02 — How It Works provenance, clarification UX, Gemini labels, and input screening
+
+- Code: added owner-scoped `document_title`, `source_revision`, `source_archived`, and `provider_dispatched` metadata across `/api/extractions` (`routes/extractions.ts`) and `/api/action-threads` (`action-thread/store.ts`); updated `HowItWorks.tsx`, `ExecutionReplay.tsx`, `TraceInspector.tsx`, and `execution.css` for Brain Dump source identification and factual Gemini dispatch labels; updated `ActionThreads.tsx` and `action-threads.css` so clarification-needed threads use `document_title` and let owners append answers as a new immutable source revision without modifying old runs or auto-retrying AI; strengthened keyboard-mash/nonsense screening in `extraction/input-check.ts` with tests in `authorization.test.ts`, `replay.test.ts`, `action-thread/integration.test.ts`, and `documents.integration.ts`. (Note: local commit `3b500a4f` from deployment already precedes this work on `main` / `gitsafe-backup/main` with `0013_threadline_regeneration.sql` and regeneration workflow changes.)
+- Automated verification: `NODE_ENV=development pnpm --filter @workspace/api-server run test:offline`, `pnpm --filter @workspace/productivity-app test`, `pnpm --filter @workspace/productivity-app test:security`, `pnpm typecheck`, frontend/API builds, `node lib/db/scripts/release-smoke.mjs`, and `python3 scripts/secret-audit.py --current-only` passed.
+- Not verified: headless browser visual checks on the updated UI screens or live external Gemini requests.
+- Next task: resolve the pre-push visibility blocker (`gh repo view emreakg0/threadline --json isPrivate` reports `false`, while `AGENTS.md` requires confirming private status or explicit owner approval before pushing to `origin`), then push and run browser/live acceptance.

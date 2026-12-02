@@ -11,31 +11,55 @@ export type InputVerdict =
   | { ok: false; code: "INPUT_TOO_SHORT" | "INPUT_UNCLEAR" | "INPUT_INSTRUCTIONS_ONLY" | "SOURCE_TOO_LARGE"; reason: string };
 
 const keyboardRows = ["qwertyuiop", "asdfghjkl", "zxcvbnm", "1234567890"];
-const latinVowels = /[aeiouyàáâãäåæèéêëìíîïòóôõöøùúûüýÿœ]/i;
+const latinVowels = /[aeiouyæøœ\u0131]/i;
+const consonantCluster6 = /[^aeiouyæøœ\u0131\d]{6,}/u;
+const consonantCluster4 = /[^aeiouyæøœ\u0131\d]{4,}/gu;
+const homeRowLetter = /[asdfghjkl]/g;
 // Non-Latin letters are treated as plausible language; this check never
 // judges scripts it cannot read.
 const nonLatinLetter = /[^\p{Script=Latin}\P{L}]/u;
 
-function keyboardRun(word: string) {
+function hasKeyboardRun(word: string, size: number) {
   for (const row of keyboardRows) {
-    for (let i = 0; i + 4 <= word.length; i++) {
-      const piece = word.slice(i, i + 4);
-      if (row.includes(piece) || [...row].reverse().join("").includes(piece)) return true;
+    const rev = [...row].reverse().join("");
+    for (let i = 0; i + size <= word.length; i++) {
+      const piece = word.slice(i, i + size);
+      if (row.includes(piece) || rev.includes(piece)) return true;
     }
   }
   return false;
 }
 
+function keyboardCoverageRatio(word: string, size: number) {
+  const covered = new Uint8Array(word.length);
+  for (const row of keyboardRows) {
+    const rev = [...row].reverse().join("");
+    for (let i = 0; i + size <= word.length; i++) {
+      const piece = word.slice(i, i + size);
+      if (row.includes(piece) || rev.includes(piece)) covered.fill(1, i, i + size);
+    }
+  }
+  return covered.reduce((sum, v) => sum + v, 0) / word.length;
+}
+
 export function plausibleWord(raw: string) {
-  const word = raw.toLowerCase();
-  if (nonLatinLetter.test(word)) return true;
+  if (nonLatinLetter.test(raw)) return true;
+  const word = raw.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   if (word.length < 2) return false;
   if (/(.)\1{2,}/u.test(word)) return false;
+  if (/^(.{2,5})\1{2,}$/u.test(word)) return false;
   if (!latinVowels.test(word)) return false;
   if (word.length >= 5 && new Set(word).size <= 2) return false;
-  if (keyboardRun(word)) return false;
-  // Long runs of consonants rarely occur in real words.
-  if (/[^aeiouyàáâãäåæèéêëìíîïòóôõöøùúûüýÿœ\d]{6,}/u.test(word)) return false;
+  if (hasKeyboardRun(word, 4)) return false;
+  if (word.length >= 6 && keyboardCoverageRatio(word, 3) >= 0.75) return false;
+  // Long runs or repeated clusters of consonants rarely occur in real words.
+  if (consonantCluster6.test(word)) return false;
+  const clusters = word.match(consonantCluster4) ?? [];
+  if (clusters.length >= 2) return false;
+  if (word.length >= 8 && clusters.length >= 1) {
+    const homeRowCount = (word.match(homeRowLetter) ?? []).length;
+    if (homeRowCount / word.length >= 0.75) return false;
+  }
   return true;
 }
 
@@ -67,8 +91,13 @@ export function assessInput(text: string): InputVerdict {
   const tokens = words(text);
   const plausible = tokens.filter(plausibleWord);
   const meaningfulLetters = plausible.join("").length;
-  if (!plausible.length || (meaningfulLetters < 3) ||
-      (plausible.length < 3 && plausible.length / tokens.length < 0.5))
+  const totalLetters = tokens.join("").length;
+  if (
+    !plausible.length ||
+    meaningfulLetters < 3 ||
+    (totalLetters > 0 && meaningfulLetters / totalLetters < 0.4) ||
+    (plausible.length < 3 && plausible.length / tokens.length < 0.5)
+  )
     return { ok: false, code: "INPUT_UNCLEAR", reason: "Input does not contain recognizable words describing a goal or task." };
   if (injection.some((pattern) => pattern.test(text))) {
     const rest = words(withoutInstructions(text)).filter(plausibleWord);
