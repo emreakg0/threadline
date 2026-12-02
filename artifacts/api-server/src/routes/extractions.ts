@@ -89,7 +89,12 @@ router.get("/:id/progress", async (req, res) => {
   }
   const result = await pool.query(
     `SELECT r.status,r.provider,r.error_code,r.document_id,r.schema_version,
-      CASE WHEN r.status='running' AND e.event_type='step_started' THEN e.payload->>'key' END AS stage
+      CASE WHEN r.status='running' AND e.event_type='step_started' THEN e.payload->>'key' END AS stage,
+      CASE WHEN r.schema_version=2 AND r.status='succeeded' THEN (
+        SELECT count(*)::int FROM threadline_plan_actions p
+        JOIN threadline_knowledge_blocks b ON b.id=p.block_id AND b.user_id=p.user_id
+        WHERE b.originating_run_id=r.id AND b.user_id=r.user_id
+      ) END AS action_count
      FROM threadline_runs r
      LEFT JOIN LATERAL (SELECT event_type,payload FROM threadline_execution_events
        WHERE run_id=r.id AND user_id=r.user_id ORDER BY sequence DESC LIMIT 1) e ON true

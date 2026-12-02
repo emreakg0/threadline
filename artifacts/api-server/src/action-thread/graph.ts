@@ -2,22 +2,17 @@ import { ExtractionError } from "../extraction/validation";
 import { limits, parseThread, type ActionThread, type ThreadEdge, type ThreadNode } from "./contract";
 
 function checkStatus(thread: ActionThread) {
-  const { status, nodes, edges, goal, success_criteria, source_facts, entry_node_id } = thread;
+  const { status, nodes, edges, goal, entry_node_id } = thread;
   if (status === "needs_clarification") {
-    if (
-      goal || entry_node_id || nodes.length || edges.length || success_criteria.length ||
-      thread.assumptions.length || !thread.missing_information.length
-    )
+    if (entry_node_id || nodes.length || edges.length || !thread.missing_information.length)
       throw new ExtractionError("INVALID_THREAD_STATUS");
     return;
   }
 
   const decisions = nodes.filter((node) => node.kind === "decision").length;
   const actions = nodes.length - decisions;
-  const validCount = status === "simple"
-    ? actions >= 1 && actions <= 2 && !decisions && edges.every(({ kind }) => kind === "next")
-    : actions >= 3 && actions <= limits.actions && decisions <= limits.decisions;
-  if (!goal || !entry_node_id || !source_facts.length || !success_criteria.length || !validCount)
+  const validCount = actions >= 1 && actions <= limits.actions && decisions <= limits.decisions;
+  if (!goal || !entry_node_id || !validCount)
     throw new ExtractionError("INVALID_THREAD_STATUS");
 }
 

@@ -95,6 +95,46 @@ test("simple request gets one action and ambiguous request gets only a question"
   assert.match(clarification.missing_information[0], /successful outcome/);
   assert.throws(() => validate({ ...ambiguous, missing_information: [] }, "Need to get this sorted."),
     { code: "INVALID_THREAD_STATUS" });
+
+  // Preliminary vague-goal plans (1-2 actions), 3-action/decision simple threads,
+  // missing source_facts/success_criteria, and needs_clarification with context
+  // should validate instead of failing with INVALID_THREAD_STATUS.
+  const vagueSource = "I need to get my life organized.";
+  const vaguePreliminary = plan("Clarify priorities to get organized", "list-areas", [vagueSource]);
+  vaguePreliminary.status = "planned";
+  vaguePreliminary.success_criteria = ["List the main areas to address and pick one to start."];
+  vaguePreliminary.missing_information = ["Which area matters most right now?"];
+  vaguePreliminary.nodes = [
+    action("list-areas", "List areas to organize", "Write down the main areas currently on your mind.", "A short list of areas is written down."),
+    action("pick-one", "Choose one starting area", "Select one area to focus on first.", "One area is chosen for a next step."),
+  ];
+  vaguePreliminary.edges = [next("list-areas", "pick-one")];
+  assert.equal(validate(vaguePreliminary, vagueSource).nodes.length, 2);
+
+  const simpleWithDecision = plan("Decide how to share the portfolio", "check-rights", [source]);
+  simpleWithDecision.status = "simple";
+  simpleWithDecision.success_criteria = ["Pick either visuals or text-only."];
+  simpleWithDecision.nodes = [
+    { ...action("check-rights", "Do you have permission?", "Check written permission.", "Permission status is known."), kind: "decision" },
+    action("use-images", "Include screenshots", "Add approved screenshots.", "Screenshots are attached."),
+    action("use-text", "Write text walkthrough", "Describe without screenshots.", "Walkthrough is drafted."),
+  ];
+  simpleWithDecision.edges = [
+    { ...next("check-rights", "use-images"), kind: "outcome", outcome: "Yes" },
+    { ...next("check-rights", "use-text"), kind: "outcome", outcome: "No" },
+  ];
+  assert.equal(validate(simpleWithDecision, source).nodes.length, 3);
+
+  const noFactsOrCriteria = { ...simple, source_facts: [], success_criteria: [] };
+  assert.equal(validate(noFactsOrCriteria, source).nodes.length, 1);
+
+  const clarificationWithContext = {
+    ...ambiguous,
+    goal: "Clarify what needs to be sorted",
+    assumptions: ["The note did not name a specific task."],
+    success_criteria: ["State one concrete goal."],
+  };
+  assert.equal(validate(clarificationWithContext, "Need to get this sorted.").status, "needs_clarification");
 });
 
 test("conditional commitment and deadline remain exact source data with Unicode offsets", () => {
@@ -159,8 +199,17 @@ const invalidCases: InvalidCase[] = [
   ["mislabelled provenance", "INVALID_OUTPUT", (t) => { Object.assign(t.nodes[0], { provenance: "explicit_commitment" }); }],
   ["oversized graph", "INVALID_THREAD", (t) => { t.nodes = Array(limits.actions + limits.decisions + 1).fill(t.nodes[0]); }],
   ["too many edges", "INVALID_THREAD", (t) => { t.edges = Array(limits.edges + 1).fill(t.edges[0]); }],
-  ["too few planned actions", "INVALID_THREAD_STATUS", (t) => { t.nodes = t.nodes.slice(0, 2); }],
-  ["complex graph misclassified as simple", "INVALID_THREAD_STATUS", (t) => { t.status = "simple"; }],
+  ["no planned actions", "INVALID_THREAD_STATUS", (t) => { t.nodes = []; t.edges = []; }],
+  ["too many planned actions", "INVALID_THREAD_STATUS", (t) => {
+    const extra = action("extra-step", "Extra step", "Additional action.", "Done.");
+    t.nodes.push(extra, { ...extra, id: "extra-step-two" });
+    t.edges.push(next("mixed-practice", "extra-step"), next("extra-step", "extra-step-two"));
+  }],
+  ["clarification with nodes", "INVALID_THREAD_STATUS", (t) => {
+    t.status = "needs_clarification";
+    t.entry_node_id = null;
+    t.missing_information = ["What would you like to focus on?"];
+  }],
   ["unsupported source claim", "QUOTE_NOT_FOUND", (t) => { t.source_facts.push("I completed all practice problems."); }],
   ["fabricated deadline quote", "QUOTE_NOT_FOUND", (t) => { t.deadline = { phrase: "Friday", quote: "My exam is Friday." }; }],
   ["unsupported deadline phrase", "UNSUPPORTED_DEADLINE", (t) => { t.deadline = { phrase: "Friday", quote: t.source_facts[0] }; }],

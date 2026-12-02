@@ -1,6 +1,6 @@
 # Threadline project status
 
-Last inspection was 2026-12-02 UTC. See [Simplified Gemini configuration](#2026-12-02--simplified-gemini-configuration) for current AI status and the next task.
+Last inspection was 2026-12-02 UTC. See [Action Thread status and Action Plan reliability fixes](#2026-12-02--action-thread-status-and-action-plan-reliability-fixes) for current AI status and the next task.
 
 ## Version control and backup
 
@@ -573,3 +573,10 @@ The release supports an opt-in using the existing Gemini key and one verified Go
 - Automated verification: all API suites, frontend/security tests, typecheck and builds pass offline. Signed-in UI was not visually verified (sign-in cannot be automated here); the landing page renders.
 - Not verified: any live Gemini request with the new configuration; deployment secrets (not visible from the workspace).
 - Next task: owner sets `THREADLINE_AI_ENABLED=true` and `THREADLINE_AI_ALLOWED_EMAILS` in deployment secrets, removes obsolete `THREADLINE_PRODUCTION_*` values, republishes, and approves one live request.
+
+## 2026-12-02 — Action Thread status and Action Plan reliability fixes
+
+- Code: relaxed `checkStatus` in `artifacts/api-server/src/action-thread/graph.ts` so preliminary 1–2 action `planned` threads, `simple` threads with 3 actions or decisions, plans without literal `source_facts`/`success_criteria`, and `needs_clarification` responses with optional context (`goal`, `success_criteria`, `assumptions`) no longer fail with `INVALID_THREAD_STATUS`; aligned `artifacts/api-server/src/action-thread/prompt.ts`. Updated v2 Action Plan prompt in `artifacts/api-server/src/extraction/gemini.ts` (`grounded-plan-6`, v3 `action-thread-3`) to extract actions for goals, problems, tasks, and commitments rather than skipping non-commitments or returning summary-only plans. Added `action_count` to `GET /api/extractions/:id/progress` and empty-plan messaging in `PlanProcessing.tsx`.
+- Automated verification: offline API suites (`test:authorization`, `test:action-thread` 39/39, `test:action-thread:integration`, `focus.integration.ts`, `documents.integration.ts`, `extraction.test.ts`, `durable.test.ts`), frontend tests, frontend security tests, workspace typecheck, and frontend/API builds pass.
+- Not verified: live Gemini requests (`gemini-3.5-flash-lite`) or signed-in browser checks; no deployment or production DB migrations run.
+- Next task: confirm push destination visibility (`gh repo view emreakg0/threadline --json isPrivate` currently reports `false`), redeploy with owner approval, and verify live Action Thread and Action Plan generation.

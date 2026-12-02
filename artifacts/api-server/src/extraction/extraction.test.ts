@@ -115,6 +115,9 @@ assert.deepEqual(Object.keys(request).sort(), [
 ]);
 assert.equal(request.contents[0].parts[0].text, source);
 assert.equal(request.generationConfig.responseMimeType, "application/json");
+assert.match(request.systemInstruction.parts[0].text, /goals, problems, tasks, and commitments/);
+assert.match(request.systemInstruction.parts[0].text, /do not return a summary without actions/);
+assert.doesNotMatch(request.systemInstruction.parts[0].text, /Skip observations, concerns, and ideas/);
 assert.equal(
   JSON.stringify(request),
   readFileSync(

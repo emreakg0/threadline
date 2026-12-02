@@ -246,6 +246,46 @@ try {
   assert.equal((await post<{ error: string }>(rejected.id,
     withVersion({ operation: "complete", node_id: "inventory" }, 1), 409)).error, "THREAD_INACTIVE");
 
+  // Preliminary two-step planned thread and needs_clarification with context persist cleanly.
+  const preliminarySource = "I need to get my life organized.";
+  const preliminaryThread = {
+    schema_version: 3,
+    status: "planned",
+    goal: "Identify the first area to organize",
+    success_criteria: ["One concrete priority is chosen."],
+    entry_node_id: "list-areas",
+    nodes: [
+      { id: "list-areas", kind: "action", title: "List key areas", description: "Write down areas needing attention.", completion_criterion: "A short list exists." },
+      { id: "pick-priority", kind: "action", title: "Choose one priority", description: "Select one area to start on.", completion_criterion: "One area is marked as first." },
+    ],
+    edges: [{ from: "list-areas", to: "pick-priority", kind: "next", outcome: null, max_traversals: null }],
+    source_facts: [preliminarySource],
+    deadline: null,
+    assumptions: [],
+    missing_information: ["Which area is most urgent?"],
+  };
+  const preliminaryJob = await enqueue(submission(await save(preliminarySource)));
+  assert.equal(await processOne(mock(preliminaryThread), preliminaryJob.id), true);
+  assert.equal((await detail(preliminaryJob.id)).graph.nodes.length, 2);
+
+  const clarificationJob = await enqueue(submission(await save("Need to get this sorted.")));
+  const clarificationThread = {
+    schema_version: 3,
+    status: "needs_clarification",
+    goal: "Clarify what needs to be sorted",
+    success_criteria: [],
+    entry_node_id: null,
+    nodes: [],
+    edges: [],
+    source_facts: ["Need to get this sorted."],
+    deadline: null,
+    assumptions: ["No specific task was named."],
+    missing_information: ["What would you like to sort out?"],
+  };
+  assert.equal(await processOne(mock(clarificationThread), clarificationJob.id), true);
+  assert.equal((await detail(clarificationJob.id)).graph.status, "needs_clarification");
+  assert.equal((await post<{ error: string }>(clarificationJob.id, withVersion({ operation: "approve" }, 0), 409)).error, "THREAD_NEEDS_CLARIFICATION");
+
   const invalid = await enqueue(submission(await save(calcSource)));
   const graph = calcPlan();
   graph.edges[0].to = "missing-node";

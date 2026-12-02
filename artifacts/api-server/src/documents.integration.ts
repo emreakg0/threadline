@@ -546,6 +546,40 @@ try {
       task: unknown;
     }[];
   };
+  assert.equal(
+    (
+      (await (
+        await request("/extractions/" + run.id + "/progress")
+      ).json()) as unknown as { action_count: number }
+    ).action_count,
+    1,
+  );
+  const emptyDoc = (await (
+    await request("/documents", "POST", {
+      id: randomUUID(),
+      title: "Observation only",
+      source_text: "It rained this morning.",
+    })
+  ).json()) as unknown as { source: { id: string } };
+  const emptyRun = await extract(
+    users[0],
+    emptyDoc.source.id,
+    randomUUID(),
+    "mock",
+    2,
+  );
+  await processOne(
+    {
+      mode: "mock",
+      generate: async () => JSON.stringify({ schema_version: 2, blocks: [] }),
+    },
+    emptyRun.id,
+  );
+  const emptyProgress = (await (
+    await request("/extractions/" + emptyRun.id + "/progress")
+  ).json()) as unknown as { status: string; action_count: number };
+  assert.equal(emptyProgress.status, "succeeded");
+  assert.equal(emptyProgress.action_count, 0);
   assert.equal(action.schedule, "unresolved");
   assert.equal(action.due_date, null);
   assert.equal(action.evidence[0].quote, quote);

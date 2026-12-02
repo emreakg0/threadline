@@ -12,6 +12,7 @@ type Progress = {
   provider: string;
   document_id: string;
   schema_version: number;
+  action_count?: number | null;
 };
 
 const stages = [
@@ -115,13 +116,17 @@ export function PlanProcessing({ id }: { id: string }) {
     progress?.status === "running" || progress?.status === "queued";
   const thread = progress?.schema_version === 3;
   const reviewingThread = thread && progress.status === "succeeded";
+  const emptyPlan =
+    !thread && progress?.status === "succeeded" && progress.action_count === 0;
   const stageTitle = (stage: (typeof stages)[number]) =>
     thread && stage.key === "persist"
       ? "Saving your Action Thread"
       : stage.title;
   const title = unavailable
     ? "Status unavailable"
-    : currentStage
+    : emptyPlan
+      ? "No actions proposed"
+      : currentStage
       ? stageTitle(currentStage)
       : active
         ? "Preparing the next step"
@@ -134,7 +139,9 @@ export function PlanProcessing({ id }: { id: string }) {
     unavailable ||
     (reviewingThread
       ? "Your Action Thread is saved. Review its steps and source evidence before approving or rejecting it."
-      : currentStage?.detail) ||
+      : emptyPlan
+        ? "No actionable items were found in this brain dump. Edit it to describe a goal, problem, or task, or add actions manually."
+        : currentStage?.detail) ||
     (active
       ? "Threadline is moving between recorded stages."
       : progress?.status === "cancelled"

@@ -1,3 +1,13 @@
+# Threadline — Action Thread status and Action Plan reliability fixes
+
+Fixed two AI pipeline failures: Action Thread generation failing with `INVALID_THREAD_STATUS` on valid preliminary, simple-with-decision, or clarification-with-context responses, and AI Action Plan (`schema_version: 2`) returning empty or summary-only results on brain dumps phrased as goals, problems, or concerns.
+
+- **Action Thread validation & prompt**: Relaxed `checkStatus` in `artifacts/api-server/src/action-thread/graph.ts` to allow 1–8 actions and 0–3 decisions across `planned`/`simple`, optional `source_facts`/`success_criteria`, and `goal`/`success_criteria`/`assumptions` on `needs_clarification` (keeping `entry_node_id === null`, empty `nodes`/`edges`, and non-empty `missing_information`, plus all graph reachability/retry/grounding/DB checks). Updated `artifacts/api-server/src/action-thread/prompt.ts` (`action-thread-3`) to match.
+- **Action Plan prompt & empty-run UX**: Updated `planningRequest` in `artifacts/api-server/src/extraction/gemini.ts` (`grounded-plan-6`) and `fixtures/planning-request.json` so Gemini extracts concrete or preliminary actions for goals, problems, tasks, and commitments and avoids summary-only responses when a goal/problem/task is present. Added `action_count` to `GET /api/extractions/:id/progress` and truthful `"No actions proposed"` messaging in `artifacts/productivity-app/src/PlanProcessing.tsx`.
+- **Preservation**: Kept `pipeline` versions (`plan-2`, `action-thread-3`), revision deduplication, quota enforcement, quote grounding, and privacy/secret boundaries intact; no database migrations required.
+
+Verification (offline, disposable PostgreSQL schemas, mock transport): `pnpm --filter @workspace/api-server run test:action-thread` (39/39), `NODE_ENV=development pnpm --filter @workspace/api-server run test:offline`, `pnpm --filter @workspace/productivity-app test`, `pnpm --filter @workspace/productivity-app test:security`, `pnpm typecheck`, and both production builds passed. `python3 scripts/secret-audit.py --current-only` passed with 0 findings across 290 paths. Live Gemini inference (`gemini-3.5-flash-lite`) remains to be verified after owner-approved deployment.
+
 # Threadline — Simplified Gemini configuration
 
 Threadline's AI now uses one configuration in development and production: `GEMINI_API_KEY`, `THREADLINE_AI_ENABLED=true` and `THREADLINE_AI_ALLOWED_EMAILS` (verified Google emails, or `*`). Beta grants, the three-request evaluation cap, expiring approvals, key fingerprints, owner-testing mode, the separate production key and the per-variable production limits were removed. Optional bounded overrides exist for daily and per-minute limits.
