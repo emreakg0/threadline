@@ -2,7 +2,7 @@ import { ExtractionError } from "../extraction/validation";
 import { limits, parseThread, type ActionThread, type ThreadEdge, type ThreadNode } from "./contract";
 
 function checkStatus(thread: ActionThread) {
-  const { status, nodes, edges, goal, entry_node_id } = thread;
+  const { status, nodes, edges, goal, source_facts, entry_node_id } = thread;
   if (status === "needs_clarification") {
     if (entry_node_id || nodes.length || edges.length || !thread.missing_information.length)
       throw new ExtractionError("INVALID_THREAD_STATUS");
@@ -12,7 +12,7 @@ function checkStatus(thread: ActionThread) {
   const decisions = nodes.filter((node) => node.kind === "decision").length;
   const actions = nodes.length - decisions;
   const validCount = actions >= 1 && actions <= limits.actions && decisions <= limits.decisions;
-  if (!goal || !entry_node_id || !validCount)
+  if (!goal || !entry_node_id || !source_facts.length || !validCount)
     throw new ExtractionError("INVALID_THREAD_STATUS");
 }
 

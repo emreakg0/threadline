@@ -11,7 +11,7 @@ router.get("/healthz", (_req, res) => {
 
 router.get("/readyz", async (_req, res) => {
   try {
-    const result = await pool.query("SELECT 1 FROM focus_migrations WHERE name=$1", ["0012_threadline_production_consent"]);
+    const result = await pool.query("SELECT 1 FROM focus_migrations WHERE name=$1", ["0013_threadline_regeneration"]);
     res.status(result.rowCount ? 200 : 503).json({ status: result.rowCount ? "ready" : "unavailable" });
   } catch {
     res.status(503).json({ status: "unavailable" });

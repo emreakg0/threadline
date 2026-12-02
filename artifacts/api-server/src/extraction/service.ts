@@ -49,6 +49,7 @@ export async function extract(
   key: string,
   mode: Adapter["mode"] = "gemini",
   version: SchemaVersion = 1,
+  regenerate = false,
 ) {
   return transaction(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(72810382)");
@@ -85,22 +86,57 @@ export async function extract(
       if (
         prior.source_revision_id !== sourceId ||
         prior.schema_version !== version ||
-        prior.provider !== mode
+        prior.provider !== mode ||
+        (Boolean(prior.retry_of) !== regenerate && !inputRejections.includes(prior.error_code))
       )
         throw new ExtractionError("IDEMPOTENCY_CONFLICT", 409);
       return prior;
     }
-    if (mode === "gemini" || version === 3) {
-      // A revision is submitted once, including failed or interrupted outcomes.
+    let retryOf: string | null = null;
+    if (mode === "gemini" || version === 3 || regenerate) {
+      // Prioritize active runs and meaningful completed plans/threads; allow consented
+      // regeneration after terminal failures or successful-but-empty v2 plans.
       const existing = (
         await c.query(
-          `SELECT * FROM threadline_runs WHERE user_id=$1 AND source_revision_id=$2
-            AND provider=$3 AND model=$4 AND pipeline_version=$5 AND schema_version=$6
-            ORDER BY created_at,id LIMIT 1`,
+          `SELECT r.*,
+             (SELECT count(*)::int FROM threadline_plan_actions p
+              JOIN threadline_knowledge_blocks b ON b.id=p.block_id AND b.user_id=p.user_id
+              WHERE b.originating_run_id=r.id AND b.user_id=r.user_id) AS action_count
+           FROM threadline_runs r
+           WHERE r.user_id=$1 AND r.source_revision_id=$2
+             AND r.provider=$3 AND r.model=$4 AND r.pipeline_version=$5 AND r.schema_version=$6
+           ORDER BY CASE
+             WHEN r.status IN ('queued','running') THEN 0
+             WHEN r.status = 'succeeded' AND (
+               r.schema_version <> 2 OR EXISTS (
+                 SELECT 1 FROM threadline_plan_actions p
+                 JOIN threadline_knowledge_blocks b ON b.id=p.block_id AND b.user_id=p.user_id
+                 WHERE b.originating_run_id=r.id AND b.user_id=r.user_id
+               )
+             ) THEN 0
+             ELSE 1
+           END, r.created_at DESC, r.id DESC
+           LIMIT 1`,
           [user, sourceId, mode, MODEL, formats[version].pipeline, version],
         )
       ).rows[0];
-      if (existing) {
+      if (regenerate) {
+        if (!existing) throw new ExtractionError("REGENERATION_NOT_AVAILABLE", 409);
+        const emptySucceededPlan =
+          version === 2 &&
+          existing.status === "succeeded" &&
+          Number(existing.action_count) === 0;
+        if (
+          ["queued", "running"].includes(existing.status) ||
+          (existing.status === "succeeded" && !emptySucceededPlan)
+        )
+          throw new ExtractionError(
+            version === 3 ? "THREAD_REQUEST_EXISTS" : "PLAN_REQUEST_EXISTS",
+            409,
+          );
+        if (inputRejections.includes(existing.error_code)) return existing;
+        retryOf = existing.id;
+      } else if (existing) {
         if (version === 3 && !inputRejections.includes(existing.error_code))
           throw new ExtractionError("THREAD_REQUEST_EXISTS", 409);
         return existing;
@@ -127,7 +163,7 @@ export async function extract(
     }
     const run = (
       await c.query(
-        `INSERT INTO threadline_runs(id,user_id,source_revision_id,document_id,idempotency_key,pipeline_version,schema_version,provider,model,prompt_version,production_consented_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,CASE WHEN $11 THEN clock_timestamp() END) RETURNING *`,
+        `INSERT INTO threadline_runs(id,user_id,source_revision_id,document_id,idempotency_key,pipeline_version,schema_version,provider,model,prompt_version,retry_of,production_consented_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $12 THEN clock_timestamp() END) RETURNING *`,
         [
           randomUUID(),
           user,
@@ -139,6 +175,7 @@ export async function extract(
           mode,
           MODEL,
           formats[version].prompt,
+          retryOf,
           mode === "gemini",
         ],
       )
@@ -146,6 +183,7 @@ export async function extract(
     await appendEvent(c, run.id, "queued", {
       source_revision_id: sourceId,
       provider: mode,
+      ...(retryOf ? { retry_of: retryOf } : {}),
     });
     if (!verdict.ok) return rejectInput(c, run, verdict.code, verdict.reason);
     return run;

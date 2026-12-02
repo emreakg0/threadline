@@ -35,11 +35,13 @@ export function planningAdmission(mode: "gemini" | "mock") {
             "source_revision_id",
             "schema_version",
             "consent",
+            "regenerate",
           ].includes(key),
       ) ||
       (b.schema_version !== undefined &&
         b.schema_version !== 1 &&
         b.schema_version !== 2) ||
+      (b.regenerate !== undefined && typeof b.regenerate !== "boolean") ||
       !validId(b.source_revision_id) ||
       !validIdempotencyKey(b.idempotency_key)
     ) {
@@ -58,6 +60,7 @@ export function planningAdmission(mode: "gemini" | "mock") {
         b.idempotency_key,
         mode,
         2,
+        b.regenerate === true,
       );
       res.status(202).json(publicRun(run));
     } catch (e) {
@@ -88,7 +91,7 @@ router.get("/:id/progress", async (req, res) => {
     return;
   }
   const result = await pool.query(
-    `SELECT r.status,r.provider,r.error_code,r.document_id,r.schema_version,
+    `SELECT r.status,r.provider,r.error_code,r.document_id,r.source_revision_id,r.schema_version,r.retry_of,
       CASE WHEN r.status='running' AND e.event_type='step_started' THEN e.payload->>'key' END AS stage,
       CASE WHEN r.schema_version=2 AND r.status='succeeded' THEN (
         SELECT count(*)::int FROM threadline_plan_actions p
@@ -130,7 +133,15 @@ router.get("/", async (req, res) => {
   }
   const rows = (
     await pool.query(
-      `SELECT * FROM threadline_runs WHERE user_id=$1 AND ($2::uuid IS NULL OR source_revision_id=$2) ORDER BY created_at DESC,id DESC LIMIT 51 OFFSET $3`,
+      `SELECT r.*,
+        CASE WHEN r.schema_version=2 AND r.status='succeeded' THEN (
+          SELECT count(*)::int FROM threadline_plan_actions p
+          JOIN threadline_knowledge_blocks b ON b.id=p.block_id AND b.user_id=p.user_id
+          WHERE b.originating_run_id=r.id AND b.user_id=r.user_id
+        ) END AS action_count
+       FROM threadline_runs r
+       WHERE r.user_id=$1 AND ($2::uuid IS NULL OR r.source_revision_id=$2)
+       ORDER BY r.created_at DESC, r.id DESC LIMIT 51 OFFSET $3`,
       [res.locals.userId, req.query.source_revision_id ?? null, offset],
     )
   ).rows;

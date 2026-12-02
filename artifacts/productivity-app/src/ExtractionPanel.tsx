@@ -11,6 +11,10 @@ const messages: Record<string, string> = {
   CONSENT_REQUIRED: "Confirm that you want to send this saved brain dump to Google.",
   THREAD_REQUEST_EXISTS:
     "This saved brain dump already has an Action Thread. Open it to see its status.",
+  PLAN_REQUEST_EXISTS:
+    "This saved brain dump already has an action plan request. Open it to see its status.",
+  REGENERATION_NOT_AVAILABLE:
+    "No failed attempt is available to regenerate for this saved brain dump.",
   DAILY_QUOTA:
     "You've used today's AI requests. They reset at midnight Pacific time.",
   PROJECT_DAILY_QUOTA:
@@ -87,7 +91,12 @@ export function ExtractionPanel({
   const availabilityId = thread
     ? "tl-thread-availability"
     : "tl-plan-availability";
-  const [runId, setRunId] = useState<string>();
+  const [latestRun, setLatestRun] = useState<{
+    id: string;
+    status: string;
+    error_code?: string | null;
+    action_count?: number | null;
+  }>();
   const [availability, setAvailability] = useState<{
     enabled: boolean;
     reason?: string;
@@ -121,7 +130,13 @@ export function ExtractionPanel({
         const plan = runs.find(
           (run: { schema_version?: number }) => run.schema_version === version,
         );
-        if (current && plan) setRunId((previous) => previous ?? plan.id);
+        if (current && plan)
+          setLatestRun({
+            id: plan.id,
+            status: plan.status,
+            error_code: plan.error_code ?? null,
+            action_count: plan.action_count ?? null,
+          });
       })
       .catch(() => {});
     return () => {
@@ -129,6 +144,17 @@ export function ExtractionPanel({
       active.current = false;
     };
   }, [path, sourceId, version, visible]);
+
+  const emptySucceededPlan =
+    !thread &&
+    latestRun?.status === "succeeded" &&
+    latestRun.action_count === 0;
+  const canRegenerate =
+    !!latestRun &&
+    ((["failed", "interrupted", "cancelled"].includes(latestRun.status) &&
+      !latestRun.error_code?.startsWith("INPUT_")) ||
+      emptySucceededPlan);
+  const runId = canRegenerate ? undefined : latestRun?.id;
 
   async function develop() {
     if (!consented || disabled || !availability?.enabled || pending) return;
@@ -139,15 +165,20 @@ export function ExtractionPanel({
       const run: { id: string; status: string; error_code?: string } = await api(path, "POST", {
         ...(thread ? {} : { schema_version: version }),
         consent: true,
+        ...(canRegenerate ? { regenerate: true } : {}),
         source_revision_id: sourceId,
         idempotency_key: (key.current ??= crypto.randomUUID()),
       });
       if (active.current && run.status === "failed" && run.error_code?.startsWith("INPUT_")) {
         // Rejected locally before any provider request; keep the user here to edit.
-        setRunId(run.id);
+        key.current = undefined;
+        setConsented(false);
+        setLatestRun(run);
         setMessage(planningMessage(run.error_code) ?? "Describe a goal or task to plan.");
       } else if (active.current) {
-        setRunId(run.id);
+        key.current = undefined;
+        setConsented(false);
+        setLatestRun(run);
         // A slow acknowledgement should never pull the user out of another view.
         if (location.hash === originRoute)
           location.hash = processingRoute + run.id;
@@ -158,7 +189,8 @@ export function ExtractionPanel({
           error instanceof ApiError
             ? (error.message.split(": ").at(-1) ?? "")
             : "";
-        if (thread && code === "THREAD_REQUEST_EXISTS") {
+        if (code === "THREAD_REQUEST_EXISTS" || code === "PLAN_REQUEST_EXISTS") {
+          key.current = undefined;
           const history = await api(
             "/extractions?source_revision_id=" + sourceId,
           ).catch(() => null);
@@ -168,7 +200,12 @@ export function ExtractionPanel({
           );
           if (!active.current) return;
           if (existing) {
-            setRunId(existing.id);
+            setLatestRun({
+              id: existing.id,
+              status: existing.status,
+              error_code: existing.error_code ?? null,
+              action_count: existing.action_count ?? null,
+            });
             return;
           }
         }
@@ -196,7 +233,7 @@ export function ExtractionPanel({
   }
   if (
     thread &&
-    !runId &&
+    !latestRun &&
     !message &&
     (!availability ||
       ["AI_DISABLED", "AI_NOT_ALLOWED"].includes(availability.reason ?? ""))
@@ -233,6 +270,24 @@ export function ExtractionPanel({
           )}
         </p>
       )}
+      {canRegenerate && (
+        <>
+          <p className="tl-live-state" role="status">
+            {emptySucceededPlan
+              ? "No actions were proposed in the previous run. Review that run, add actions manually, or regenerate."
+              : (planningMessage(latestRun.error_code ?? "") ??
+                "The last generation attempt did not finish.")}
+          </p>
+          <a className="tl-run-link" href={processingRoute + latestRun.id}>
+            <WorkspaceIcon name="trace" />{" "}
+            <span>
+              {emptySucceededPlan
+                ? "Open last empty run"
+                : "Open last failed attempt"}
+            </span>
+          </a>
+        </>
+      )}
       {availability?.enabled && !runId && (
         <label className="tl-plan-consent">
           <input
@@ -242,8 +297,12 @@ export function ExtractionPanel({
             onChange={(e) => setConsented(e.target.checked)}
           />
           {thread
-            ? "I agree to send this saved brain dump to Google to generate an Action Thread."
-            : "I agree to send this saved brain dump to Google for action planning."}
+            ? canRegenerate
+              ? "I agree to send this saved brain dump to Google again to regenerate an Action Thread."
+              : "I agree to send this saved brain dump to Google to generate an Action Thread."
+            : canRegenerate
+              ? "I agree to send this saved brain dump to Google again to regenerate an action plan."
+              : "I agree to send this saved brain dump to Google for action planning."}
           <small>Keep sensitive, confidential, and personal information out of AI submissions. <a href="/privacy" target="_blank" rel="noopener noreferrer">How Gemini handles data</a></small>
         </label>
       )}
@@ -270,8 +329,12 @@ export function ExtractionPanel({
             {pending
               ? "Saving request…"
               : thread
-                ? "Generate Action Thread"
-                : "Develop action plan"}
+                ? canRegenerate
+                  ? "Regenerate Action Thread"
+                  : "Generate Action Thread"
+                : canRegenerate
+                  ? "Regenerate action plan"
+                  : "Develop action plan"}
           </button>
         )
       )}

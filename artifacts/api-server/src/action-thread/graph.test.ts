@@ -125,8 +125,55 @@ test("simple request gets one action and ambiguous request gets only a question"
   ];
   assert.equal(validate(simpleWithDecision, source).nodes.length, 3);
 
-  const noFactsOrCriteria = { ...simple, source_facts: [], success_criteria: [] };
-  assert.equal(validate(noFactsOrCriteria, source).nodes.length, 1);
+  const noCriteria = { ...simple, success_criteria: [] };
+  assert.equal(validate(noCriteria, source).nodes.length, 1);
+  assert.throws(() => validate({ ...simple, source_facts: [] }, source), {
+    code: "INVALID_THREAD_STATUS",
+  });
+
+  const math152Source =
+    "Math 152 Calc 2 Final, I have a final for 01:640:152 - Calculus II for the Mathematical and Physical Sciences, i need to study for it, and I kind of forgot some of the older topics.";
+  const math152Preliminary = plan(
+    "Identify forgotten Calculus II topics and start targeted review",
+    "list-older-topics",
+    [
+      "I have a final for 01:640:152 - Calculus II for the Mathematical and Physical Sciences",
+      "I kind of forgot some of the older topics.",
+    ],
+  );
+  math152Preliminary.status = "planned";
+  math152Preliminary.assumptions = [
+    "Syllabus topic list and final date are not specified in the note.",
+  ];
+  math152Preliminary.missing_information = [
+    "When is the 01:640:152 final exam?",
+    "Which older topics feel rustiest (e.g. integration techniques, series, polar/parametric)?",
+  ];
+  math152Preliminary.success_criteria = [
+    "Prioritized review list covers the forgotten topics ahead of the final.",
+  ];
+  math152Preliminary.nodes = [
+    action(
+      "list-older-topics",
+      "Inventory older 01:640:152 topics",
+      "Check the course syllabus and flag earlier chapters you forgot.",
+      "Every syllabus unit is marked as confident or needs review.",
+    ),
+    action(
+      "schedule-first-review",
+      "Work practice problems on the oldest weak topic",
+      "Complete 5–8 representative problems from the earliest flagged chapter without notes.",
+      "Solutions are checked and recurring mistakes are noted.",
+    ),
+  ];
+  math152Preliminary.edges = [next("list-older-topics", "schedule-first-review")];
+  const math152Result = validate(math152Preliminary, math152Source);
+  assert.equal(math152Result.nodes.length, 2);
+  assert.equal(math152Result.goal?.provenance, "ai_strategy");
+  assert.ok(math152Result.source_facts.every(({ provenance }) => provenance === "source"));
+  assert.deepEqual(math152Result.assumptions, [
+    "Syllabus topic list and final date are not specified in the note.",
+  ]);
 
   const clarificationWithContext = {
     ...ambiguous,

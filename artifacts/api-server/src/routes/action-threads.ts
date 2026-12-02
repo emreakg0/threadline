@@ -65,20 +65,33 @@ export function actionThreadRouter(mode: "gemini" | "mock" = "gemini") {
   const router = Router();
   router.post("/", async (req, res) => {
     const body: unknown = req.body;
-    fields(body, ["source_revision_id", "idempotency_key", "consent"]);
-    const { source_revision_id, idempotency_key, consent } = body;
-    if (!validId(source_revision_id) || !validIdempotencyKey(idempotency_key)) invalid();
+    if (!body || typeof body !== "object" || Array.isArray(body)) invalid();
+    const required = ["source_revision_id", "idempotency_key", "consent"];
+    const allowed = [...required, "regenerate"];
+    if (
+      required.some((key) => !Object.hasOwn(body, key)) ||
+      Object.keys(body).some((key) => !allowed.includes(key))
+    )
+      invalid();
+    const { source_revision_id, idempotency_key, consent, regenerate } = body as Record<string, unknown>;
+    if (
+      !validId(source_revision_id) ||
+      !validIdempotencyKey(idempotency_key) ||
+      (regenerate !== undefined && typeof regenerate !== "boolean")
+    )
+      invalid();
     if (mode === "gemini") aiConfiguration();
     if (consent !== true) throw new ExtractionError("CONSENT_REQUIRED", 400);
     const user = res.locals.userId;
     await requireOwnedRevision(user, source_revision_id);
-    const run = await extract(user, source_revision_id, idempotency_key, mode, 3);
+    const run = await extract(user, source_revision_id, idempotency_key, mode, 3, regenerate === true);
     res.status(202).json({
       id: run.id,
       status: run.status,
       error_code: run.error_code,
       source_revision_id: run.source_revision_id,
       schema_version: run.schema_version,
+      retry_of: run.retry_of,
     });
   });
   router.get("/availability", async (req, res) => {

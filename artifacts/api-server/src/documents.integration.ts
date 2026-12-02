@@ -810,6 +810,412 @@ try {
     ).rows[0].n,
     1,
   );
+
+  // Explicit, consent-based regeneration for failed v2 Action Plans (Math 152 regression).
+  const math152Source =
+    "Math 152 Calc 2 Final, I have a final for 01:640:152 - Calculus II for the Mathematical and Physical Sciences, i need to study for it, and I kind of forgot some of the older topics.";
+  const math152Doc = (await (
+    await request("/documents", "POST", {
+      id: randomUUID(),
+      title: "Math 152 Calc 2 Final",
+      source_text: math152Source,
+    })
+  ).json()) as unknown as { id: string; source: { id: string } };
+  process.env.THREADLINE_AI_ENABLED = "true";
+  process.env.GEMINI_API_KEY = "offline-v2-regeneration-fixture";
+  process.env.THREADLINE_AI_ALLOWED_EMAILS = "*";
+  const math152PlanOutput = {
+    schema_version: 2,
+    blocks: [
+      {
+        kind: "action",
+        content: "List forgotten older Calculus II topics from the 01:640:152 syllabus",
+        uncertainty_reason: "Specific chapters and final exam date are not in the brain dump.",
+        evidence: [
+          "I have a final for 01:640:152 - Calculus II for the Mathematical and Physical Sciences, i need to study for it, and I kind of forgot some of the older topics.",
+        ],
+        proposal: {
+          description: "Identify which earlier topics need review before practicing.",
+          category: "Coursework",
+          suggested_priority: "high",
+          deadline_phrase: null,
+        },
+      },
+      {
+        kind: "action",
+        content: "Practice representative problems on the oldest forgotten topic",
+        uncertainty_reason: null,
+        evidence: ["I kind of forgot some of the older topics."],
+        proposal: {
+          description: "Start with the earliest forgotten topic and check solutions.",
+          category: "Coursework",
+          suggested_priority: "medium",
+          deadline_phrase: null,
+        },
+      },
+    ],
+  };
+  const { ENDPOINT: geminiEndpoint, gemini: geminiAdapter } = await import("./extraction/gemini");
+  const realFetch = globalThis.fetch;
+  let v2Calls = 0;
+  globalThis.fetch = (input, init) => {
+    if (String(input) === geminiEndpoint) {
+      v2Calls++;
+      if (v2Calls === 1) return Promise.resolve(new Response("", { status: 503 }));
+      return Promise.resolve(
+        Response.json({
+          candidates: [
+            {
+              finishReason: "STOP",
+              content: { parts: [{ text: JSON.stringify(math152PlanOutput) }] },
+            },
+          ],
+        }),
+      );
+    }
+    return realFetch(input, init);
+  };
+  try {
+    const attempt1Res = await request("/extractions", "POST", {
+      source_revision_id: math152Doc.source.id,
+      idempotency_key: randomUUID(),
+      schema_version: 2,
+      consent: true,
+    });
+    assert.equal(attempt1Res.status, 202);
+    const attempt1 = (await attempt1Res.json()) as unknown as { id: string; status: string };
+    assert.equal(await processOne(geminiAdapter, attempt1.id), true);
+    const attempt1Run = (await (
+      await request("/extractions/" + attempt1.id)
+    ).json()) as unknown as { run: { status: string; error_code: string } };
+    assert.equal(attempt1Run.run.status, "failed");
+    assert.equal(attempt1Run.run.error_code, "PROVIDER_TRANSIENT");
+    // Without regenerate: true, resubmitting returns the failed run rather than silently re-running.
+    const dedup = (await (
+      await request("/extractions", "POST", {
+        source_revision_id: math152Doc.source.id,
+        idempotency_key: randomUUID(),
+        schema_version: 2,
+        consent: true,
+      })
+    ).json()) as unknown as { id: string };
+    assert.equal(dedup.id, attempt1.id);
+    // Consent is required for regeneration.
+    assert.equal(
+      (
+        await request("/extractions", "POST", {
+          source_revision_id: math152Doc.source.id,
+          idempotency_key: randomUUID(),
+          schema_version: 2,
+          consent: false,
+          regenerate: true,
+        })
+      ).status,
+      400,
+    );
+    // Quota limits apply to regeneration.
+    process.env.THREADLINE_AI_USER_DAILY = "1";
+    assert.equal(
+      (
+        await request("/extractions", "POST", {
+          source_revision_id: math152Doc.source.id,
+          idempotency_key: randomUUID(),
+          schema_version: 2,
+          consent: true,
+          regenerate: true,
+        })
+      ).status,
+      429,
+    );
+    delete process.env.THREADLINE_AI_USER_DAILY;
+    // Explicit consented regeneration creates a linked retry_of run without altering source or prior run history.
+    const attempt2Res = await request("/extractions", "POST", {
+      source_revision_id: math152Doc.source.id,
+      idempotency_key: randomUUID(),
+      schema_version: 2,
+      consent: true,
+      regenerate: true,
+    });
+    assert.equal(attempt2Res.status, 202);
+    const attempt2 = (await attempt2Res.json()) as unknown as { id: string; retry_of: string | null };
+    assert.notEqual(attempt2.id, attempt1.id);
+    assert.equal(attempt2.retry_of, attempt1.id);
+    // DB partial unique index blocks concurrent active/succeeded Gemini v2 runs on the same revision.
+    await assert.rejects(
+      pool.query(
+        `INSERT INTO threadline_runs(id,user_id,source_revision_id,document_id,idempotency_key,pipeline_version,schema_version,provider,model,prompt_version,status)
+         SELECT gen_random_uuid(),user_id,source_revision_id,document_id,$1,pipeline_version,schema_version,provider,model,prompt_version,'queued'
+         FROM threadline_runs WHERE id=$2`,
+        [randomUUID(), attempt2.id],
+      ),
+      { code: "23505" },
+    );
+    assert.equal(await processOne(geminiAdapter, attempt2.id), true);
+    const attempt2Progress = (await (
+      await request("/extractions/" + attempt2.id + "/progress")
+    ).json()) as unknown as { status: string; action_count: number; source_revision_id: string; retry_of: string | null };
+    assert.equal(attempt2Progress.status, "succeeded");
+    assert.equal(attempt2Progress.action_count, 2);
+    assert.equal(attempt2Progress.source_revision_id, math152Doc.source.id);
+    assert.equal(attempt2Progress.retry_of, attempt1.id);
+    const math152Plan = (await (
+      await request("/plans/" + math152Doc.id)
+    ).json()) as unknown as { actions: { title: string }[] };
+    assert.equal(math152Plan.actions.length, 2);
+    // Regenerating after meaningful success is rejected at both API and DB levels.
+    assert.equal(
+      (
+        await request("/extractions", "POST", {
+          source_revision_id: math152Doc.source.id,
+          idempotency_key: randomUUID(),
+          schema_version: 2,
+          consent: true,
+          regenerate: true,
+        })
+      ).status,
+      409,
+    );
+    await assert.rejects(
+      pool.query(
+        `INSERT INTO threadline_runs(id,user_id,source_revision_id,document_id,idempotency_key,pipeline_version,schema_version,provider,model,prompt_version,status)
+         SELECT gen_random_uuid(),user_id,source_revision_id,document_id,$1,pipeline_version,schema_version,provider,model,prompt_version,'queued'
+         FROM threadline_runs WHERE id=$2`,
+        [randomUUID(), attempt2.id],
+      ),
+      { code: "23505" },
+    );
+    assert.equal(
+      ((await (await request("/extractions/" + attempt1.id)).json()) as unknown as { run: { status: string } }).run.status,
+      "failed",
+    );
+    assert.equal(v2Calls, 2);
+
+    // Successful-but-empty v2 Action Plan (blocks: [] and summary-only) can be explicitly
+    // regenerated with consent while preserving prior history, quota, and DB uniqueness.
+    const emptySucceededSource =
+      "Need to organize my Math 152 Calc 2 final notes before next week.";
+    const emptySucceededDoc = (await (
+      await request("/documents", "POST", {
+        id: randomUUID(),
+        title: "Empty-plan retry test",
+        source_text: emptySucceededSource,
+      })
+    ).json()) as unknown as { id: string; source: { id: string } };
+    const emptyResponses = [
+      { schema_version: 2, blocks: [] },
+      {
+        schema_version: 2,
+        blocks: [
+          {
+            kind: "summary",
+            content: "Organizing Calc 2 final notes.",
+            uncertainty_reason: null,
+            evidence: [emptySucceededSource],
+            proposal: null,
+          },
+        ],
+      },
+      {
+        schema_version: 2,
+        blocks: [
+          {
+            kind: "action",
+            content: "Organize Math 152 Calc 2 final notes",
+            uncertainty_reason: "Exact schedule is unspecified.",
+            evidence: [emptySucceededSource],
+            proposal: {
+              description: "Group notes by topic before practicing.",
+              category: "Coursework",
+              suggested_priority: "medium",
+              deadline_phrase: null,
+            },
+          },
+        ],
+      },
+    ];
+    let emptyAttemptCalls = 0;
+    globalThis.fetch = (input, init) => {
+      if (String(input) === geminiEndpoint) {
+        const body = emptyResponses[emptyAttemptCalls++];
+        return Promise.resolve(
+          Response.json({
+            candidates: [
+              { finishReason: "STOP", content: { parts: [{ text: JSON.stringify(body) }] } },
+            ],
+          }),
+        );
+      }
+      return realFetch(input, init);
+    };
+
+    const empty1 = (await (
+      await request("/extractions", "POST", {
+        source_revision_id: emptySucceededDoc.source.id,
+        idempotency_key: randomUUID(),
+        schema_version: 2,
+        consent: true,
+      })
+    ).json()) as unknown as { id: string };
+    assert.equal(await processOne(geminiAdapter, empty1.id), true);
+    const empty1Progress = (await (
+      await request("/extractions/" + empty1.id + "/progress")
+    ).json()) as unknown as { status: string; action_count: number };
+    assert.equal(empty1Progress.status, "succeeded");
+    assert.equal(empty1Progress.action_count, 0);
+
+    // Unflagged resubmission returns the existing run instead of re-running.
+    assert.equal(
+      (
+        (await (
+          await request("/extractions", "POST", {
+            source_revision_id: emptySucceededDoc.source.id,
+            idempotency_key: randomUUID(),
+            schema_version: 2,
+            consent: true,
+          })
+        ).json()) as unknown as { id: string }
+      ).id,
+      empty1.id,
+    );
+    // Consent and daily quota are enforced on empty-plan regeneration.
+    assert.equal(
+      (
+        await request("/extractions", "POST", {
+          source_revision_id: emptySucceededDoc.source.id,
+          idempotency_key: randomUUID(),
+          schema_version: 2,
+          consent: false,
+          regenerate: true,
+        })
+      ).status,
+      400,
+    );
+    process.env.THREADLINE_AI_USER_DAILY = "3";
+    assert.equal(
+      (
+        await request("/extractions", "POST", {
+          source_revision_id: emptySucceededDoc.source.id,
+          idempotency_key: randomUUID(),
+          schema_version: 2,
+          consent: true,
+          regenerate: true,
+        })
+      ).status,
+      429,
+    );
+    delete process.env.THREADLINE_AI_USER_DAILY;
+
+    // Attempt 2: summary-only (still 0 actions) succeeds and keeps Attempt 1 history.
+    const empty2 = (await (
+      await request("/extractions", "POST", {
+        source_revision_id: emptySucceededDoc.source.id,
+        idempotency_key: randomUUID(),
+        schema_version: 2,
+        consent: true,
+        regenerate: true,
+      })
+    ).json()) as unknown as { id: string; retry_of: string | null };
+    assert.equal(empty2.retry_of, empty1.id);
+    // Concurrent active regeneration while Attempt 2 is queued is blocked at DB & API level.
+    assert.equal(
+      (
+        await request("/extractions", "POST", {
+          source_revision_id: emptySucceededDoc.source.id,
+          idempotency_key: randomUUID(),
+          schema_version: 2,
+          consent: true,
+          regenerate: true,
+        })
+      ).status,
+      409,
+    );
+    assert.equal(await processOne(geminiAdapter, empty2.id), true);
+    const listAfterEmpty2 = (await (
+      await request("/extractions?source_revision_id=" + emptySucceededDoc.source.id)
+    ).json()) as unknown as { runs: { id: string; status: string; action_count: number | null }[] };
+    assert.equal(listAfterEmpty2.runs.length, 2);
+    assert.deepEqual(
+      listAfterEmpty2.runs.map((r) => [r.id, r.status, r.action_count]),
+      [
+        [empty2.id, "succeeded", 0],
+        [empty1.id, "succeeded", 0],
+      ],
+    );
+
+    // Attempt 3: produces 1 action -> retry_of links to Attempt 2, then blocks further regeneration.
+    const empty3Key = randomUUID();
+    const empty3 = (await (
+      await request("/extractions", "POST", {
+        source_revision_id: emptySucceededDoc.source.id,
+        idempotency_key: empty3Key,
+        schema_version: 2,
+        consent: true,
+        regenerate: true,
+      })
+    ).json()) as unknown as { id: string; retry_of: string | null };
+    assert.equal(empty3.retry_of, empty2.id);
+    // Replaying the same regeneration key without regenerate=true returns 409 IDEMPOTENCY_CONFLICT;
+    // replaying with regenerate=true returns the same run.
+    assert.equal(
+      (
+        await request("/extractions", "POST", {
+          source_revision_id: emptySucceededDoc.source.id,
+          idempotency_key: empty3Key,
+          schema_version: 2,
+          consent: true,
+        })
+      ).status,
+      409,
+    );
+    assert.equal(
+      (
+        (await (
+          await request("/extractions", "POST", {
+            source_revision_id: emptySucceededDoc.source.id,
+            idempotency_key: empty3Key,
+            schema_version: 2,
+            consent: true,
+            regenerate: true,
+          })
+        ).json()) as unknown as { id: string }
+      ).id,
+      empty3.id,
+    );
+    assert.equal(await processOne(geminiAdapter, empty3.id), true);
+    const empty3Progress = (await (
+      await request("/extractions/" + empty3.id + "/progress")
+    ).json()) as unknown as { status: string; action_count: number };
+    assert.equal(empty3Progress.status, "succeeded");
+    assert.equal(empty3Progress.action_count, 1);
+    assert.equal(
+      (
+        await request("/extractions", "POST", {
+          source_revision_id: emptySucceededDoc.source.id,
+          idempotency_key: randomUUID(),
+          schema_version: 2,
+          consent: true,
+          regenerate: true,
+        })
+      ).status,
+      409,
+    );
+    await assert.rejects(
+      pool.query(
+        `INSERT INTO threadline_runs(id,user_id,source_revision_id,document_id,idempotency_key,pipeline_version,schema_version,provider,model,prompt_version,status)
+         SELECT gen_random_uuid(),user_id,source_revision_id,document_id,$1,pipeline_version,schema_version,provider,model,prompt_version,'queued'
+         FROM threadline_runs WHERE id=$2`,
+        [randomUUID(), empty3.id],
+      ),
+      { code: "23505" },
+    );
+    assert.equal(emptyAttemptCalls, 3);
+  } finally {
+    globalThis.fetch = realFetch;
+    process.env.THREADLINE_AI_ENABLED = "false";
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.THREADLINE_AI_ALLOWED_EMAILS;
+  }
+
   console.log(
     "PASS: grounded v2 and manual plans, explicit review, date validation, isolation, archive guards, concurrent retries, rollback and deletion receipts",
   );

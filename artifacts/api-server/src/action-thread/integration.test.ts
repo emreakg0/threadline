@@ -460,6 +460,94 @@ try {
   assert.deepEqual([(await availability(latest)).reason, (await availability(latest)).limits?.remaining_today], ["DAILY_QUOTA", 0]);
   assert.equal((await submitLive(submission(await save(calcSource)), 429)).error, "DAILY_QUOTA");
   delete process.env.THREADLINE_AI_USER_DAILY;
+
+  // Explicit, consent-based regeneration after failure for the exact Math 152 brain dump.
+  const math152Source =
+    "Math 152 Calc 2 Final, I have a final for 01:640:152 - Calculus II for the Mathematical and Physical Sciences, i need to study for it, and I kind of forgot some of the older topics.";
+  const math152Doc = await save(math152Source);
+  const math152Thread = {
+    schema_version: 3,
+    status: "planned",
+    goal: "Review forgotten 01:640:152 topics ahead of the final",
+    success_criteria: ["All flagged older topics have checked practice attempts."],
+    entry_node_id: "inventory-topics",
+    nodes: [
+      {
+        id: "inventory-topics",
+        kind: "action",
+        title: "List forgotten older Calculus II topics",
+        description: "Check the 01:640:152 syllabus and mark older units you forgot.",
+        completion_criterion: "A prioritized review list is written.",
+      },
+      {
+        id: "practice-oldest",
+        kind: "action",
+        title: "Work practice problems from the oldest topic",
+        description: "Solve representative problems without notes and log mistakes.",
+        completion_criterion: "Practice set is checked against worked solutions.",
+      },
+    ],
+    edges: [{ from: "inventory-topics", to: "practice-oldest", kind: "next", outcome: null, max_traversals: null }],
+    source_facts: [
+      "I have a final for 01:640:152 - Calculus II for the Mathematical and Physical Sciences, i need to study for it, and I kind of forgot some of the older topics.",
+    ],
+    deadline: null,
+    assumptions: ["The exam date and specific older chapters are not stated in the brain dump."],
+    missing_information: ["When is the Math 152 final?", "Which older topics do you want to review first?"],
+  };
+  const math152Wire = actionThreadRequest(math152Source);
+  const math152Invalid = { ...math152Thread, source_facts: [] };
+  const math152Outcomes: (() => Response)[] = [
+    () => Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(math152Invalid) }] } }] }),
+    () => Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(math152Thread) }] } }] }),
+  ];
+  let math152Sends = 0;
+  providerFixture = (init) => {
+    assert.deepEqual(JSON.parse(String(init?.body)), math152Wire);
+    assert.ok(math152Sends < math152Outcomes.length);
+    return math152Outcomes[math152Sends++]();
+  };
+  await submitLive({ source_revision_id: math152Doc.source.id, idempotency_key: randomUUID(), consent: true, regenerate: true } as ReturnType<typeof submission>, 409);
+  const math152Attempt1 = await submitLive(submission(math152Doc));
+  assert.equal(await processOne(gemini, math152Attempt1.id), true);
+  await failed(math152Attempt1.id, "failed", "INVALID_THREAD_STATUS");
+  // Ordinary resubmission still returns 409 unless regenerate: true and fresh consent are provided.
+  assert.equal((await submitLive({ source_revision_id: math152Doc.source.id, idempotency_key: randomUUID(), consent: true }, 409)).error, "THREAD_REQUEST_EXISTS");
+  assert.equal((await submitLive({ source_revision_id: math152Doc.source.id, idempotency_key: randomUUID(), consent: false, regenerate: true } as ReturnType<typeof submission>, 400)).error, "CONSENT_REQUIRED");
+  // Regeneration still enforces quota caps.
+  process.env.THREADLINE_AI_USER_DAILY = "8";
+  assert.equal((await submitLive({ source_revision_id: math152Doc.source.id, idempotency_key: randomUUID(), consent: true, regenerate: true } as ReturnType<typeof submission>, 429)).error, "DAILY_QUOTA");
+  delete process.env.THREADLINE_AI_USER_DAILY;
+  const regenKey = randomUUID();
+  const math152Attempt2 = await submitLive({ source_revision_id: math152Doc.source.id, idempotency_key: regenKey, consent: true, regenerate: true } as ReturnType<typeof submission>, 202) as Job & { retry_of: string | null };
+  assert.notEqual(math152Attempt2.id, math152Attempt1.id);
+  assert.equal(math152Attempt2.retry_of, math152Attempt1.id);
+  // Retrying the same regeneration idempotency key returns the same run without creating another.
+  assert.deepEqual(await submitLive({ source_revision_id: math152Doc.source.id, idempotency_key: regenKey, consent: true, regenerate: true } as ReturnType<typeof submission>, 202), math152Attempt2);
+  // Concurrent regeneration while Attempt 2 is queued is blocked by both app logic and DB partial unique index.
+  await submitLive({ source_revision_id: math152Doc.source.id, idempotency_key: randomUUID(), consent: true, regenerate: true } as ReturnType<typeof submission>, 409);
+  await assert.rejects(
+    pool.query(
+      `INSERT INTO threadline_runs(id,user_id,source_revision_id,document_id,idempotency_key,pipeline_version,schema_version,provider,model,prompt_version,status)
+       SELECT gen_random_uuid(),user_id,source_revision_id,document_id,$1,pipeline_version,schema_version,provider,model,prompt_version,'queued'
+       FROM threadline_runs WHERE id=$2`,
+      [randomUUID(), math152Attempt2.id],
+    ),
+    { code: "23505" },
+  );
+  assert.equal(await processOne(gemini, math152Attempt2.id), true);
+  const math152Saved = await detail(math152Attempt2.id);
+  assert.equal(math152Saved.source_revision_id, math152Doc.source.id);
+  assert.equal(math152Saved.graph.nodes.length, 2);
+  assert.equal(math152Saved.graph.source_facts[0].provenance, "source");
+  assert.equal(math152Saved.graph.nodes[0].provenance, "ai_strategy");
+  // Previous failed attempt history and immutable source revision remain intact.
+  const attempt1Trace = await request<{ events: { event_type: string }[] }>(`/extractions/${math152Attempt1.id}/events`, 200);
+  assert.equal(attempt1Trace.events.at(-1)?.event_type, "failed");
+  // Regenerating an already succeeded revision is rejected.
+  assert.equal((await submitLive({ source_revision_id: math152Doc.source.id, idempotency_key: randomUUID(), consent: true, regenerate: true } as ReturnType<typeof submission>, 409)).error, "THREAD_REQUEST_EXISTS");
+  assert.equal(math152Sends, 2);
+
   providerFixture = undefined;
   process.env.THREADLINE_AI_ENABLED = "false";
   console.log("PASS: single AI switch and pilot access, consent, provider-free nonsense rejection with recorded trace, vague input admitted, deduplication, complete graph, invalid graph, output limit, malformed JSON, 503, network uncertainty without resend, 429 pause, daily allowance");

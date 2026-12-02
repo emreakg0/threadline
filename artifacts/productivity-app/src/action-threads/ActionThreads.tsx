@@ -217,7 +217,7 @@ function ThreadWorkspace({ id }: { id: string }) {
       <button className="tl-thread-secondary" onClick={() => select(active.id)}>View active step</button>
     </div>}
     {graph.success_criteria.length > 0 && <details className="tl-thread-success">
-      <summary>Success criteria</summary>
+      <summary>Success criteria · AI-suggested</summary>
       <ul>{graph.success_criteria.map((criterion, index) => <li key={index}>{criterion}</li>)}</ul>
     </details>}
     {clarification ? <section className="tl-thread-clarification">

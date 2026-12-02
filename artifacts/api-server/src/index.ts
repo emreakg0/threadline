@@ -26,7 +26,7 @@ try {
  logger.info({ enabled: false, code: error instanceof ExtractionError ? error.code : "AI_CONFIG_CHECK_FAILED" }, "AI generation configuration");
 }
 try {
- await pool.query('SELECT 1 FROM focus_migrations WHERE name=$1', ['0012_threadline_production_consent']).then(result => { if (!result.rowCount) throw new Error('Migration not applied'); });
+ await pool.query('SELECT 1 FROM focus_migrations WHERE name=$1', ['0013_threadline_regeneration']).then(result => { if (!result.rowCount) throw new Error('Migration not applied'); });
 } catch {
  logger.fatal('Database readiness failed. Check DATABASE_URL and run node lib/db/scripts/migrate.mjs before starting the API.');
  await pool.end();

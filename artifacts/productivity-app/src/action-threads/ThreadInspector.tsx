@@ -19,9 +19,13 @@ export function ThreadContext({ graph }: { graph: ActionThread }) {
       {graph.source_facts.map((item) => <blockquote key={item.start}>{item.quote}</blockquote>)}
       {graph.deadline && <blockquote>{graph.deadline.evidence.quote}<small>Deadline wording · {graph.deadline.phrase}</small></blockquote>}
     </details>}
-    {graph.status !== "needs_clarification" && (graph.assumptions.length > 0 || graph.missing_information.length > 0) && <details>
-      <summary>Assumptions and open questions</summary>
-      <ul>{[...graph.assumptions, ...graph.missing_information].map((item, index) => <li key={index}>{item}</li>)}</ul>
+    {graph.assumptions.length > 0 && <details>
+      <summary><span>AI assumptions</span><small>Suggested context</small></summary>
+      <ul>{graph.assumptions.map((item, index) => <li key={index}>{item}</li>)}</ul>
+    </details>}
+    {graph.status !== "needs_clarification" && graph.missing_information.length > 0 && <details>
+      <summary><span>Open questions</span><small>Missing details</small></summary>
+      <ul>{graph.missing_information.map((item, index) => <li key={index}>{item}</li>)}</ul>
     </details>}
   </div>;
 }

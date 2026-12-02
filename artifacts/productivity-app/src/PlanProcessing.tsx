@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import { threadsRoute } from "./action-threads/data";
-import { planningMessage } from "./ExtractionPanel";
+import { planningMessage, processingRoute } from "./ExtractionPanel";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import "./plan-processing.css";
 
@@ -11,7 +11,9 @@ type Progress = {
   error_code: string | null;
   provider: string;
   document_id: string;
+  source_revision_id?: string;
   schema_version: number;
+  retry_of?: string | null;
   action_count?: number | null;
 };
 
@@ -52,8 +54,17 @@ export function PlanProcessing({ id }: { id: string }) {
   const [unavailable, setUnavailable] = useState("");
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState("");
+  const [availability, setAvailability] = useState<{
+    enabled: boolean;
+    reason?: string;
+    limits?: { daily_limit: number; remaining_today: number };
+  }>();
+  const [consented, setConsented] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [regenError, setRegenError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
+  const regenKey = useRef<string>(undefined);
   const path = "/extractions/" + id;
   useEffect(() => {
     heading.current?.focus();
@@ -118,6 +129,65 @@ export function PlanProcessing({ id }: { id: string }) {
   const reviewingThread = thread && progress.status === "succeeded";
   const emptyPlan =
     !thread && progress?.status === "succeeded" && progress.action_count === 0;
+  const canRegenerate =
+    !unavailable &&
+    !!progress &&
+    !!progress.source_revision_id &&
+    (emptyPlan ||
+      (["failed", "interrupted", "cancelled"].includes(progress.status) &&
+        !progress.error_code?.startsWith("INPUT_")));
+  const revisionId = progress?.source_revision_id;
+  const targetPath = thread ? "/action-threads" : "/extractions";
+
+  useEffect(() => {
+    if (!canRegenerate || !revisionId) return;
+    let current = true;
+    void api(targetPath + "/availability?source_revision_id=" + revisionId)
+      .then((result) => {
+        if (current) setAvailability(result);
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [canRegenerate, revisionId, targetPath]);
+
+  async function regenerate() {
+    if (!consented || !availability?.enabled || !revisionId || regenerating)
+      return;
+    const originRoute = location.hash;
+    setRegenerating(true);
+    setRegenError("");
+    try {
+      const next: { id: string; status: string; error_code?: string } =
+        await api(targetPath, "POST", {
+          ...(thread ? {} : { schema_version: 2 }),
+          consent: true,
+          regenerate: true,
+          source_revision_id: revisionId,
+          idempotency_key: (regenKey.current ??= crypto.randomUUID()),
+        });
+      regenKey.current = undefined;
+      if (next.status === "failed" && next.error_code?.startsWith("INPUT_")) {
+        setRegenError(
+          planningMessage(next.error_code) ?? "Describe a goal or task to plan.",
+        );
+      } else if (location.hash === originRoute) {
+        location.hash = processingRoute + next.id;
+      }
+    } catch (error) {
+      const code =
+        error instanceof ApiError
+          ? (error.message.split(": ").at(-1) ?? "")
+          : "";
+      setRegenError(
+        planningMessage(code) ??
+          "Could not start a new generation attempt. Try again.",
+      );
+    } finally {
+      setRegenerating(false);
+    }
+  }
   const stageTitle = (stage: (typeof stages)[number]) =>
     thread && stage.key === "persist"
       ? "Saving your Action Thread"
@@ -209,9 +279,11 @@ export function PlanProcessing({ id }: { id: string }) {
               <WorkspaceIcon name="review" />
               {reviewingThread
                 ? "Review Action Thread"
-                : progress.status === "succeeded"
-                  ? "Review action plan"
-                  : "Open manual plan"}
+                : emptyPlan
+                  ? "Open action plan"
+                  : progress.status === "succeeded"
+                    ? "Review action plan"
+                    : "Open manual plan"}
               <WorkspaceIcon name="arrow" />
             </a>
           )}
@@ -229,6 +301,39 @@ export function PlanProcessing({ id }: { id: string }) {
             </button>
           )}
         </div>
+        {canRegenerate && availability?.enabled && (
+          <div className="tl-next-action">
+            <label className="tl-plan-consent">
+              <input
+                type="checkbox"
+                checked={consented}
+                onChange={(e) => setConsented(e.target.checked)}
+              />
+              {thread
+                ? "I agree to send this saved brain dump to Google again to regenerate an Action Thread."
+                : "I agree to send this saved brain dump to Google again to regenerate an action plan."}
+              {availability.limits && (
+                <small>
+                  {availability.limits.remaining_today} of{" "}
+                  {availability.limits.daily_limit} AI requests left today.
+                </small>
+              )}
+            </label>
+            <button
+              type="button"
+              className="tl-primary"
+              disabled={regenerating || !consented}
+              onClick={() => void regenerate()}
+            >
+              {regenerating
+                ? "Saving request…"
+                : thread
+                  ? "Regenerate Action Thread"
+                  : "Regenerate action plan"}
+            </button>
+          </div>
+        )}
+        {regenError && <p role="alert">{regenError}</p>}
         {cancelError && <p role="alert">{cancelError}</p>}
       </div>
     </section>

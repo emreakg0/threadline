@@ -88,5 +88,11 @@ for (const text of [
   "Rhythm, strengths and myths: write the essay outline.",
 ])
   assert.equal(assessInput(text).ok, true, text);
+assert.equal(
+  assessInput(
+    "Math 152 Calc 2 Final, I have a final for 01:640:152 - Calculus II for the Mathematical and Physical Sciences, i need to study for it, and I kind of forgot some of the older topics.",
+  ).ok,
+  true,
+);
 
 console.log("AI configuration, pilot access and input screening passed; zero provider requests.");

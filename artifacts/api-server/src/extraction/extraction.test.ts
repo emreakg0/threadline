@@ -395,6 +395,26 @@ try {
       ],
     },
     { source: "It rained this morning.", blocks: [] },
+    {
+      source:
+        "Math 152 Calc 2 Final, I have a final for 01:640:152 - Calculus II for the Mathematical and Physical Sciences, i need to study for it, and I kind of forgot some of the older topics.",
+      blocks: [
+        {
+          kind: "action",
+          content: "Inventory forgotten Calculus II topics to study for the final",
+          uncertainty_reason: "Specific older topics and the final exam date are not listed.",
+          evidence: [
+            "I have a final for 01:640:152 - Calculus II for the Mathematical and Physical Sciences, i need to study for it, and I kind of forgot some of the older topics.",
+          ],
+          proposal: {
+            description: "Review the course syllabus and list earlier topics that need practice.",
+            category: "Coursework",
+            suggested_priority: "high",
+            deadline_phrase: null,
+          },
+        },
+      ],
+    },
   ];
   for (const scenario of scenarios) {
     const d = randomUUID(),
@@ -429,13 +449,17 @@ try {
       "succeeded",
     );
     assert.equal(saved.rowCount, scenario.blocks.length);
-    if (saved.rowCount)
+    if (saved.rowCount) {
+      const expectedSchedule = scenario.blocks[0].proposal?.deadline_phrase
+        ? "unresolved"
+        : "unscheduled";
       assert.deepEqual(saved.rows[0], {
         review_state: "needs_review",
         uncertainty_reason: scenario.blocks[0].uncertainty_reason,
-        schedule: "unresolved",
+        schedule: expectedSchedule,
         due_date: null,
       });
+    }
   }
   const failure = await extract(user, revision, "invalid-key", {
     mode: "mock",
