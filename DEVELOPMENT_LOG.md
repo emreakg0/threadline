@@ -662,3 +662,9 @@ Added migration 0008 and server-side checks tying consent, the authenticated own
 - Added the temporary exact-version release-age exception and matched its expected inventory in `scripts/test-supply-chain.py`. Recorded the verified npm signature, tarball-to-tag comparison, and removal date in `SECURITY_AUDIT.md`.
 - Frozen install, Linux spawn smoke checks for both consumers, supply-chain tests, frontend and security tests, workspace typecheck, both release builds, and offline API/PostgreSQL suites passed. `pnpm audit` reported no known vulnerabilities. Windows execution remains unverified.
 - Current files passed the secret audit. The previously reported history findings and the public GitHub destination block pushing this milestone.
+
+### 2026-12-02 — Sign-in Action Thread preview
+
+- Added `SignInPreview.tsx` and `sign-in-preview.css` to show visitors how a note becomes a branching plan and what happens during processing. The preview needs only the public illustration and local selection state. It shares the workspace icons and theme.
+- Added the preview alongside the existing sign-in controls in `App.tsx` and reused the recorded `/demo` route from `PublicPages.tsx`.
+- Chromium visual and interaction checks passed on desktop and mobile with stubbed auth status. Frontend and security tests, offline API/PostgreSQL tests, workspace typecheck, and both release builds passed. Live OAuth remains unverified. GitHub's public visibility and the existing full-history audit findings keep the milestone local.

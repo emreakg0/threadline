@@ -6,10 +6,10 @@ import "./execution.css";
 
 export const publicPages = ["#demo", "#privacy", "#terms"];
 
-export function PublicLinks() {
+export function PublicLinks({ includeDemo = true }: { includeDemo?: boolean }) {
   return (
     <nav className="tl-public-links" aria-label="Public information">
-      <a href="/demo">How It Works demo</a>
+      {includeDemo && <a href="/demo">How It Works demo</a>}
       <a href="/privacy">Privacy Policy</a>
       <a href="/terms">Terms</a>
     </nav>

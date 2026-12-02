@@ -1,3 +1,11 @@
+# Threadline sign-in preview
+
+The main sign-in page now includes a sample Action Thread that turns a weekend note into two selectable paths. The next action updates when visitors choose dry weather or rain. The adjacent How It Works sample shows drafting, validation, and saving for review, with a link to the existing recorded replay.
+
+Verified the layout in Chromium at 1366 px and 375 px, including both branches, keyboard activation, the public replay, and the sign-in unavailable and retry states. The browser used a stub for auth status. Frontend tests, frontend security tests, offline API/PostgreSQL tests, workspace typecheck, and both release builds passed. Live Google sign-in remains unverified.
+
+The milestone stays local while GitHub reports public visibility and the full-history secret audit retains two previously documented findings. The next unfinished verification is an end-to-end Google sign-in from the updated page in an approved environment.
+
 # Threadline cross-spawn security update
 
 Pinned both transitive `cross-spawn` paths from 7.0.6 to 7.1.2 to resolve the Windows command-injection advisory. The release also includes the follow-up security fix and a Windows PATH compatibility fix. The exact-version release-age exception and artifact review are recorded in [SECURITY_AUDIT.md](SECURITY_AUDIT.md). [GitHub advisory](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) · [Upstream release](https://github.com/moxystudio/node-cross-spawn/releases/tag/v7.1.2)

@@ -594,3 +594,9 @@ The release supports an opt-in using the existing Gemini key and one verified Go
 - Frozen installation, Linux spawn smoke checks, supply-chain tests, frontend and security tests, offline API/PostgreSQL tests, workspace typecheck and release builds passed. `pnpm audit` reported no known vulnerabilities. Windows execution remains unverified.
 - The GitHub destination reports public visibility. The current-file secret audit passed, and the full-history audit still flags two previously documented findings in retained blob `058079db114e`. The milestone stays local pending private destination and history-audit clearance.
 - Next dependency task is to remove the release-age exception and fixture expectation on or after 2026-12-06 03:57:01 UTC, then rerun the frozen install and supply-chain tests. See [RESULT.md](RESULT.md).
+
+## 2026-12-02 — Sign-in Action Thread preview
+
+- The signed-out home shows an interactive sample Action Thread and an overview of drafting, validation, and saving for review. Its replay link opens the existing public recording. The example uses synthetic content and local state.
+- Desktop and mobile Chromium checks passed at 1366 px and 375 px with stubbed auth status. Both branches, keyboard activation, the public replay, and sign-in retry and unavailable states were exercised. Frontend and security tests, offline API/PostgreSQL tests, typecheck, and release builds passed.
+- GitHub still reports public visibility, and the full-history secret audit still flags the two previously documented findings. The milestone stays local. The next unfinished verification is live Google sign-in from the updated page in an approved environment. See [RESULT.md](RESULT.md).

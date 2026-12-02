@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useState, useMemo, type FormEvent } from "re
 import type { Project, Task } from "./types";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { PublicLinks, PublicPage, publicPages } from "./PublicPages";
+import { SignInPreview } from "./SignInPreview";
 import { TaskSheet } from "./TaskSheet";
 const tasksRoute = "#capture/tasks";
 const cityRoute = tasksRoute + "/city";
@@ -518,52 +519,55 @@ export default function App() {
 
   return (
     <div className="threadline tl-sign-in">
-      <main className="tl-content">
-        <div className="tl-brand">
-          <span className="tl-mark" aria-hidden="true">
-            <WorkspaceIcon name="mark" />
-          </span>
-          Threadline
+      <main className="tl-content tl-sign-in-home">
+        <div className="tl-sign-in-intro">
+          <div className="tl-brand">
+            <span className="tl-mark" aria-hidden="true">
+              <WorkspaceIcon name="mark" />
+            </span>
+            Threadline
+          </div>
+          <section className="welcome">
+            <h1>From brain dump to action plan</h1>
+            <p>
+              Capture what’s on your mind, organize your notes, and track what
+              comes next. Build a plan by hand or review suggested steps when AI is available.
+            </p>
+            {error && (
+              <div role="alert" className="error">
+                {error}
+              </div>
+            )}
+            {new URLSearchParams(location.search).get("signin") === "retry" && (
+              <p role="status">Google sign-in did not finish. You can start again.</p>
+            )}
+            {auth?.configured ? (
+              <a className="tl-primary" href="/api/auth/google">
+                Sign in with Google
+              </a>
+            ) : (
+              <div className="setup">
+                <p>
+                  {initializing
+                    ? "Connecting to your workspace…"
+                    : auth
+                      ? "Google sign-in is unavailable."
+                      : "Unable to connect to your workspace."}
+                </p>
+                {!initializing && (
+                  <button
+                    className="tl-primary"
+                    onClick={() => void initialize()}
+                  >
+                    Retry connection
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+          <PublicLinks includeDemo={false} />
         </div>
-        <section className="welcome">
-          <h1>From brain dump to action plan</h1>
-          <p>
-            Capture what’s on your mind, organize your notes, and track what
-            comes next. Build a plan by hand or review suggested steps when AI is available.
-          </p>
-          {error && (
-            <div role="alert" className="error">
-              {error}
-            </div>
-          )}
-          {new URLSearchParams(location.search).get("signin") === "retry" && (
-            <p role="status">Google sign-in did not finish. You can start again.</p>
-          )}
-          {auth?.configured ? (
-            <a className="tl-primary" href="/api/auth/google">
-              Sign in with Google
-            </a>
-          ) : (
-            <div className="setup">
-              <p>
-                {initializing
-                  ? "Connecting to your workspace…"
-                  : auth
-                    ? "Google sign-in is unavailable."
-                    : "Unable to connect to your workspace."}
-              </p>
-              {!initializing && (
-                <button
-                  className="tl-primary"
-                  onClick={() => void initialize()}
-                >
-                  Retry connection
-                </button>
-              )}
-            </div>
-          )}
-        </section>
-        <PublicLinks />
+        <SignInPreview />
       </main>
     </div>
   );
