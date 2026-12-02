@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "jw5vd2GE4ok2rxlFIaXR6"
+uri = "file://attached_assets/threadline-codebase-audit.zip"
+type = "unspecified"
+title = "Threadline codebase audit ZIP"
+description = "294 files: tracked source, tests, deployment configs, project instructions, and attached context. Excludes Git history, secrets, dependencies, build output, caches, and local Replit workspace state."
+logical_id = "857b41da-e7c7-437d-8c26-56c53539944d"
+content_hash = "sha256:2f4f3f9c5bb94bb0237ba135c6730b3fedc40229c54089f2961a6270323e0d6f"
+size = 877970
+mtime_ms = 1796181331936
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:876d5349-919c-4148-a32a-6ba8e32628a4/857b41da-e7c7-437d-8c26-56c53539944d/21ce563b-bbb0-4aad-ab01-41d18936639d"
+storage_version_token = "1796181336695761"
+content_type = "application/octet-stream"
