@@ -104,6 +104,13 @@ export function failureReason(code?: string, stage?: string) {
     case "PROVIDER_NETWORK": return "The provider connection failed. Its outcome is uncertain.";
     case "LEASE_EXPIRED": return "The worker stopped reporting progress and its lease expired.";
     case "INVALID_JSON": return "The response could not be read as valid JSON.";
+    case "INPUT_TOO_SHORT": return "The text was too short to plan from. It was checked locally; Gemini was not contacted.";
+    case "INPUT_UNCLEAR": return "The text did not contain an understandable goal or task. It was checked locally; Gemini was not contacted.";
+    case "INPUT_INSTRUCTIONS_ONLY": return "The text only contained instructions to the AI, not a goal. It was checked locally; Gemini was not contacted.";
+    case "AI_DISABLED": return "AI generation was turned off before the request was sent.";
+    case "AI_NOT_ALLOWED": return "This account was not included in AI access when the run was checked.";
+    case "CONSENT_REQUIRED": return "The run did not have recorded consent, so nothing was sent.";
+    case "PROJECT_DAILY_QUOTA": return "Threadline's shared daily AI limit was reached. It resets at midnight Pacific time.";
     case "INVALID_THREAD_SOURCE":
     case "SOURCE_TOO_LARGE": return "The saved input exceeds the planning format’s limits or contains unsupported text.";
     case "DOCUMENT_ARCHIVED": return "The brain dump was archived before this operation could finish.";

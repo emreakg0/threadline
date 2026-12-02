@@ -1,17 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { pool } from "@workspace/db";
-import { liveAccess, MODEL, tokenReservation, type Adapter } from "./gemini";
+import { MODEL, tokenReservation, type Adapter } from "./gemini";
 import { validateSource as validateThreadSource } from "../action-thread/contract";
 import { transaction, appendEvent, reconcile, type Client } from "./lifecycle";
-import { productionMode, productionPolicy } from "./production";
+import { aiDefaults, aiPolicy, type AiLimits } from "./ai-config";
 import { ExtractionError, formats, type SchemaVersion } from "./validation";
-import {
-  geminiUsage,
-  projectDaily,
-  userDaily,
-  requestsPerMinute,
-  tokensPerMinute,
-} from "./quota";
+import { geminiUsage } from "./quota";
 export const LEASE_MS = 30000;
 export type Claim = {
   id: string;
@@ -36,7 +30,6 @@ export async function owned(c: Client, r: Claim) {
 export async function claim(
   mode: Adapter["mode"],
   id?: string,
-  authorize?: (sourceId: string, version: SchemaVersion, user?: string) => void,
 ): Promise<Claim | null> {
   return transaction(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(72810382)");
@@ -51,8 +44,8 @@ export async function claim(
       return null;
     const r = (
       await c.query(
-        `SELECT * FROM threadline_runs WHERE status='queued' AND provider=$1 AND ($1<>'gemini' OR (production_consented_at IS NOT NULL)=$3) AND ($2::uuid IS NULL OR id=$2) AND (lease_expires_at IS NULL OR lease_expires_at<=now()) ORDER BY created_at,id FOR UPDATE SKIP LOCKED LIMIT 1`,
-        [mode, id ?? null, productionMode()],
+        `SELECT * FROM threadline_runs WHERE status='queued' AND provider=$1 AND ($2::uuid IS NULL OR id=$2) AND (lease_expires_at IS NULL OR lease_expires_at<=now()) ORDER BY created_at,id FOR UPDATE SKIP LOCKED LIMIT 1`,
+        [mode, id ?? null],
       )
     ).rows[0];
     if (!r) return null;
@@ -122,13 +115,16 @@ export async function claim(
         [r.source_revision_id, r.user_id],
       )
     ).rows[0];
-    const checkAccess = mode === "gemini" && r.schema_version === 3 ? liveAccess : authorize;
-    try {
-      checkAccess?.(r.source_revision_id, r.schema_version, r.user_id);
-      if (mode === "gemini" && productionMode()) productionPolicy(r.user_id);
-    } catch (error) {
-      if (error instanceof ExtractionError) return stop(error.code);
-      throw error;
+    let policy: AiLimits = { ...aiDefaults };
+    if (mode === "gemini") {
+      // Runs queued before consent was recorded for every Gemini request stop here.
+      if (!r.production_consented_at) return stop("CONSENT_REQUIRED");
+      try {
+        policy = await aiPolicy(r.user_id, c);
+      } catch (error) {
+        if (error instanceof ExtractionError) return stop(error.code);
+        throw error;
+      }
     }
     try {
       if (r.schema_version === 3) validateThreadSource(source.source_text);
@@ -138,16 +134,14 @@ export async function claim(
     }
     let reservation: number | null = null;
     if (mode === "gemini") {
-      const policy = productionMode() ? productionPolicy(r.user_id)
-        : { projectDaily, userDaily, requestsPerMinute, tokensPerMinute, enforceSpacing: true };
       reservation = tokenReservation(source.source_text, r.schema_version);
       if (reservation > policy.tokensPerMinute) return stop("SOURCE_TOO_LARGE", sourceStarted);
       const usage = await geminiUsage(c, r.user_id);
       if (usage.blocked) return stop("QUOTA_EXHAUSTED");
-      if (usage.daily >= policy.projectDaily || usage.user_daily >= policy.userDaily)
-        return stop("DAILY_QUOTA");
+      if (usage.daily >= policy.projectDaily) return stop("PROJECT_DAILY_QUOTA");
+      if (usage.user_daily >= policy.userDaily) return stop("DAILY_QUOTA");
+      // Per-minute limits only delay the queued run; the worker retries the claim.
       if (
-        (policy.enforceSpacing && !usage.spaced) ||
         usage.rpm >= policy.requestsPerMinute ||
         usage.tpm + reservation > policy.tokensPerMinute
       )

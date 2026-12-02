@@ -1,1 +1,1 @@
-- [Runtime authorization configuration](preview-environment-labels.md) — platform labels are not deployment evidence; non-secret variable setters write tracked .replit.
+- [Runtime AI configuration](preview-environment-labels.md) — platform labels are not deployment evidence; shell NODE_ENV=production breaks tests; never store AI settings via non-secret setters.

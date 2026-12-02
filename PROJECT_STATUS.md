@@ -1,6 +1,6 @@
 # Threadline project status
 
-Last inspection was 2026-11-21 UTC. See [Stage 4C1](#stage-4c1--hosted-launch-acceptance) for current verification and the next task.
+Last inspection was 2026-12-02 UTC. See [Simplified Gemini configuration](#2026-12-02--simplified-gemini-configuration) for current AI status and the next task.
 
 ## Version control and backup
 
@@ -566,3 +566,10 @@ The API development command defaults to `NODE_ENV=development` when no mode is s
 ### 2026-11-21 — Production Gemini testing for one account
 
 The release supports an opt-in using the existing Gemini key and one verified Google subject. Owner testing bypasses application usage caps and spacing. Offline integration verified key binding, consent, account isolation, successive dispatches, queue capacity and provider cooldown. The deployment is pending. The next unfinished task is to confirm that billing is disabled for the key's Google project, apply the settings in Replit Publishing and verify the requested account's availability in the published app. See [RELEASE.md](RELEASE.md#gemini-gate) and [RESULT.md](RESULT.md).
+
+## 2026-12-02 — Simplified Gemini configuration
+
+- Code: one AI configuration (`extraction/ai-config.ts`) and deterministic input screening (`extraction/input-check.ts`); beta and production gates removed. Prompt versions bumped to `grounded-plan-5` and `action-thread-2`. Frontend messages rewritten without beta/developer language and show the remaining daily allowance.
+- Automated verification: all API suites, frontend/security tests, typecheck and builds pass offline. Signed-in UI was not visually verified (sign-in cannot be automated here); the landing page renders.
+- Not verified: any live Gemini request with the new configuration; deployment secrets (not visible from the workspace).
+- Next task: owner sets `THREADLINE_AI_ENABLED=true` and `THREADLINE_AI_ALLOWED_EMAILS` in deployment secrets, removes obsolete `THREADLINE_PRODUCTION_*` values, republishes, and approves one live request.

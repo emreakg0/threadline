@@ -313,43 +313,29 @@ try {
   assert.equal((await state(pendingQuota.id)).error_code, "QUOTA_EXHAUSTED");
   const { ProviderQuotaError, MODEL, tokenReservation } =
     await import("./gemini");
-  const {
-    geminiUsage,
-    projectDaily,
-    userDaily,
-    userQueue,
-    requestsPerMinute,
-    tokensPerMinute,
-    nextPacificMidnight,
-    pacificMidnight,
-  } = await import("./quota");
-  assert.deepEqual(
-    { projectDaily, userDaily, requestsPerMinute, tokensPerMinute },
-    { projectDaily: 240, userDaily: 100, requestsPerMinute: 10, tokensPerMinute: 180_000 },
-  );
+  const { geminiUsage, nextPacificMidnight, pacificMidnight } = await import("./quota");
+  const { aiDefaults, consumeDispatch } = await import("./ai-config");
+  const { projectDaily, userDaily, userQueue } = aiDefaults;
+  assert.deepEqual(aiDefaults, {
+    userDaily: 20, projectDaily: 200, requestsPerMinute: 10,
+    tokensPerMinute: 180_000, projectQueue: 10, userQueue: 2,
+  });
+  // Enabled configuration with a synthetic key; transport is never reached here.
+  process.env.THREADLINE_AI_ENABLED = "true";
+  process.env.GEMINI_API_KEY = "synthetic-durable-fixture";
   const first = await fixture();
   const second = await fixture();
-  const { activeBetaGrant, consumeBetaDispatch } = await import("./beta");
-  await assert.rejects(activeBetaGrant(first.user), {
-    code: "BETA_UNAVAILABLE",
-  });
-  const grant = (
-    await pool.query(
-      "INSERT INTO threadline_beta_grant(user_id,starts_at,expires_at,request_limit) VALUES($1,now(),now()+interval '1 hour',1) RETURNING id",
-      [first.user],
-    )
-  ).rows[0].id;
-  assert.equal(await activeBetaGrant(first.user), grant);
-  await assert.rejects(activeBetaGrant(second.user), {
-    code: "BETA_UNAVAILABLE",
-  });
+  process.env.THREADLINE_AI_ALLOWED_EMAILS = first.user;
+  await assert.rejects(enqueue(second.user, second.source, randomUUID(), "gemini", 2), { code: "AI_NOT_ALLOWED" });
+  process.env.THREADLINE_AI_ALLOWED_EMAILS = "*";
   const enqueueLive = (f: typeof first) =>
-    enqueue(f.user, f.source, randomUUID(), "gemini", 2, grant);
+    enqueue(f.user, f.source, randomUUID(), "gemini", 2);
   const [job, sameRevision] = await Promise.all([
     enqueueLive(first),
     enqueueLive(first),
   ]);
   assert.equal(job.id, sameRevision.id);
+  assert.ok(job.production_consented_at, "every Gemini run records consent");
   const queued = await enqueueLive(second);
   assert.equal(job.model, MODEL);
   const results = await Promise.all([
@@ -359,45 +345,24 @@ try {
   const claimed = results.find((item) => item !== null);
   assert.ok(claimed);
   assert.equal(results.filter(Boolean).length, 1);
-  // Exercise the dispatch fence independently of either closed live gate.
+  // The dispatch stamp is single-use and bound to the live lease and owner.
   const dispatch = () =>
-    consumeBetaDispatch(
-      claimed.id,
-      claimed.lease_token,
-      claimed.source_revision_id,
-    );
-  await pool.query("UPDATE threadline_beta_grant SET user_id=$1", [
-    claimed.user_id === first.user ? second.user : first.user,
-  ]);
-  await assert.rejects(dispatch(), { code: "BETA_UNAVAILABLE" });
-  await pool.query(
-    "UPDATE threadline_beta_grant SET user_id=$1,starts_at=now()-interval '2 hours',expires_at=now()-interval '1 hour'",
-    [claimed.user_id],
-  );
-  await assert.rejects(dispatch(), { code: "BETA_UNAVAILABLE" });
-  await pool.query("DELETE FROM threadline_beta_grant");
-  await assert.rejects(dispatch(), { code: "BETA_UNAVAILABLE" });
-  await pool.query(
-    "INSERT INTO threadline_beta_grant(id,user_id,starts_at,expires_at,request_limit) VALUES($1,$2,now(),now()+interval '1 hour',1)",
-    [grant, claimed.user_id],
-  );
+    consumeDispatch(claimed.id, claimed.lease_token, claimed.source_revision_id, claimed.user_id);
   await assert.rejects(
-    consumeBetaDispatch(claimed.id, randomUUID(), claimed.source_revision_id),
-    { code: "BETA_UNAVAILABLE" },
+    consumeDispatch(claimed.id, randomUUID(), claimed.source_revision_id, claimed.user_id),
+    { code: "CONSENT_REQUIRED" },
   );
   const permits = await Promise.allSettled([dispatch(), dispatch()]);
   assert.equal(permits.filter((r) => r.status === "fulfilled").length, 1);
-  await assert.rejects(activeBetaGrant(claimed.user_id), {
-    code: "BETA_LIMIT",
-  });
+  process.env.THREADLINE_AI_ENABLED = "false";
+  await assert.rejects(dispatch(), { code: "AI_DISABLED" });
+  process.env.THREADLINE_AI_ENABLED = "true";
   const waitingRun = claimed.id === job.id ? queued : job;
   const original = claimed.id === job.id ? first : second;
-  assert.equal(await claim("gemini", waitingRun.id), null);
+  assert.equal(await claim("gemini", waitingRun.id), null); // One active run at a time.
   await fail(claimed, new ExtractionError("PROVIDER_TRANSIENT"));
   assert.equal((await state(claimed.id)).status, "failed");
   assert.equal((await enqueueLive(original)).id, claimed.id);
-  assert.equal(await claim("gemini", waitingRun.id), null); // Starts remain spaced after an early failure.
-  assert.equal((await state(waitingRun.id)).status, "queued");
   const usage = () =>
     transaction((client) => geminiUsage(client, claimed.user_id));
   const reserved = await usage();
@@ -407,12 +372,20 @@ try {
     "UPDATE threadline_execution_steps SET started_at=now()-interval '7 seconds',reserved_tokens=180000 WHERE id=$1",
     [claimed.step],
   );
-  assert.equal((await usage()).spaced, true);
   assert.equal(await claim("gemini", waitingRun.id), null); // Rolling token budget.
   await pool.query(
-    "UPDATE threadline_execution_steps SET started_at=now()-interval '61 seconds' WHERE id=$1",
+    "UPDATE threadline_execution_steps SET started_at=now()-interval '61 seconds',reserved_tokens=1 WHERE id=$1",
     [claimed.step],
   );
+  // Requests-per-minute delays (never fails) a queued run.
+  await pool.query(
+    `INSERT INTO threadline_execution_steps(id,user_id,run_id,step_key,attempt,status,started_at,reserved_tokens)
+     SELECT gen_random_uuid(),$1,$2,'extract',n+10,'failed',now()-interval '5 seconds',1 FROM generate_series(1,$3::int) n`,
+    [claimed.user_id, claimed.id, aiDefaults.requestsPerMinute],
+  );
+  assert.equal(await claim("gemini", waitingRun.id), null);
+  assert.equal((await state(waitingRun.id)).status, "queued");
+  await pool.query("DELETE FROM threadline_execution_steps WHERE run_id=$1 AND attempt>=10", [claimed.id]);
   const next = await claim("gemini", waitingRun.id);
   assert.ok(next);
   assert.equal(next.attempt, 1);
@@ -425,19 +398,25 @@ try {
   assert.deepEqual(cooldown.rows[0], { waited: true, status: "cancelled" });
   const extra = await fixture();
   await assert.rejects(enqueueLive(extra), { code: "QUOTA_EXHAUSTED" });
+  const { aiAvailability } = await import("./service");
+  assert.equal((await aiAvailability(extra.user)).reason, "QUOTA_EXHAUSTED");
   await pool.query(
     "UPDATE threadline_runs SET provider_blocked_until=now()-interval '1 second',lease_expires_at=NULL WHERE id=$1",
     [next.id],
   );
+  const fresh = await aiAvailability(extra.user);
+  assert.deepEqual([fresh.enabled, fresh.limits?.daily_limit, fresh.limits?.remaining_today], [true, userDaily, userDaily]);
   // Seed only isolated reservation rows to exercise the application ceilings without dispatching.
   const seedReservations = (count: number, day: string) =>
     pool.query(
       `INSERT INTO threadline_execution_steps(id,user_id,run_id,step_key,attempt,status,started_at,reserved_tokens)
-     SELECT gen_random_uuid(),$1,$2,'extract',n+1,'running',${day},1 FROM generate_series(1,$3::int) n`,
+     SELECT gen_random_uuid(),$1,$2,'extract',n+1,'failed',${day},1 FROM generate_series(1,$3::int) n`,
       [extra.user, extraRun.id, count],
     );
   const extraRun = await enqueueLive(extra);
+  await pool.query("UPDATE threadline_runs SET status='failed',completed_at=now(),error_code='PROVIDER_TRANSIENT' WHERE id=$1", [extraRun.id]);
   await seedReservations(userDaily, pacificMidnight);
+  assert.equal((await aiAvailability(extra.user)).reason, "DAILY_QUOTA");
   await assert.rejects(
     (async () => {
       const another = randomUUID();
@@ -453,40 +432,62 @@ try {
     extraRun.id,
   ]);
   await seedReservations(projectDaily, pacificMidnight);
-  await assert.rejects(enqueueLive(await fixture()), { code: "DAILY_QUOTA" });
+  await assert.rejects(enqueueLive(await fixture()), { code: "PROJECT_DAILY_QUOTA" });
   await pool.query(
     `UPDATE threadline_execution_steps SET started_at=${pacificMidnight}-interval '1 day' WHERE run_id=$1`,
     [extraRun.id],
   );
-  await enqueueLive(await fixture());
+  const closing = await enqueueLive(await fixture());
   await pool.query("DELETE FROM threadline_execution_steps WHERE run_id=$1", [
     extraRun.id,
   ]);
-  for (let revision = 3; revision <= 2 + userQueue; revision++) {
+  const queueOwner = await fixture();
+  for (let revision = 2; revision <= 2 + userQueue; revision++) {
     const another = randomUUID();
     await pool.query(
       "INSERT INTO threadline_source_revisions(id,user_id,document_id,revision,source_text) VALUES($1,$2,$3,$4,'Other note')",
-      [another, extra.user, extra.doc, revision],
+      [another, queueOwner.user, queueOwner.doc, revision],
     );
-    const submit = enqueueLive({ ...extra, source: another });
+    const submit = enqueueLive({ ...queueOwner, source: another });
     if (revision === 2 + userQueue)
       await assert.rejects(submit, { code: "QUEUE_FULL" });
     else await submit;
   }
-  // Closing the gate fails queued work without recording a dispatch or reading the key.
-  await processOne(undefined, extraRun.id);
-  assert.equal((await state(extraRun.id)).error_code, "LIVE_DISABLED");
+  // Turning AI off fails queued work without recording a dispatch or reading the key.
+  process.env.THREADLINE_AI_ENABLED = "false";
+  assert.equal((await aiAvailability(extra.user)).reason, "AI_DISABLED");
+  await processOne(undefined, closing.id);
+  assert.equal((await state(closing.id)).error_code, "AI_DISABLED");
   assert.equal(
     (
       await pool.query(
         "SELECT count(*)::int AS n FROM threadline_execution_steps WHERE run_id=$1",
-        [extraRun.id],
+        [closing.id],
       )
     ).rows[0].n,
     0,
   );
+  // Obvious nonsense is recorded truthfully without contacting the provider.
+  process.env.THREADLINE_AI_ENABLED = "true";
+  const nonsense = await fixture();
+  const nonsenseSource = randomUUID();
+  await pool.query(
+    "INSERT INTO threadline_source_revisions(id,user_id,document_id,revision,source_text) VALUES($1,$2,$3,2,$4)",
+    [nonsenseSource, nonsense.user, nonsense.doc, "asdfghjkl qwerty zxcvbn 123123 !!!"],
+  );
+  const rejectedRun = await enqueue(nonsense.user, nonsenseSource, randomUUID(), "gemini", 2);
+  assert.deepEqual([rejectedRun.status, rejectedRun.error_code, rejectedRun.production_dispatched_at], ["failed", "INPUT_UNCLEAR", null]);
+  const rejectedSteps = (await pool.query("SELECT step_key,status,reserved_tokens FROM threadline_execution_steps WHERE run_id=$1", [rejectedRun.id])).rows;
+  assert.deepEqual(rejectedSteps, [{ step_key: "validate_source", status: "failed", reserved_tokens: null }]);
+  const rejectedEvents = (await pool.query("SELECT event_type,payload FROM threadline_execution_events WHERE run_id=$1 ORDER BY sequence", [rejectedRun.id])).rows;
+  assert.deepEqual(rejectedEvents.map((e) => e.event_type), ["queued", "step_started", "step_failed", "failed"]);
+  assert.equal(rejectedEvents[3].payload.provider_contacted, false);
+  assert.equal((await enqueue(nonsense.user, nonsenseSource, randomUUID(), "gemini", 2)).id, rejectedRun.id);
+  assert.equal((await pool.query("SELECT source_text FROM threadline_source_revisions WHERE id=$1", [nonsenseSource])).rows[0].source_text, "asdfghjkl qwerty zxcvbn 123123 !!!");
+  assert.equal((await transaction((c) => geminiUsage(c, nonsense.user))).user_daily, 0, "rejections are not charged");
+  process.env.THREADLINE_AI_ENABLED = "false";
   console.log(
-    "PASS: Gemini quota serialization, revision deduplication, spacing, token reservations, Pacific daily and queue ceilings, 429 cooldown and closed gate",
+    "PASS: single AI switch, pilot access, single-use dispatch, revision deduplication, RPM/TPM delays, Pacific daily user/project ceilings, queue limit, 429 cooldown, availability limits, disabled AI and provider-free nonsense rejection",
   );
   console.log(
     "PASS: concurrent enqueue/claims/event sequences; actual child SIGKILL at provider wait and blocked persistence; lease reconciliation, duplicate recovery, cancellation/stale fencing, bounded retry/exhaustion and atomic rollback",

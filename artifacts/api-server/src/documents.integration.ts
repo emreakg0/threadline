@@ -390,7 +390,7 @@ try {
   };
   assert.deepEqual(await (await request("/extractions/availability")).json(), {
     enabled: false,
-    reason: "LIVE_DISABLED",
+    reason: "AI_DISABLED",
   });
   assert.equal(
     (await request("/extractions", "POST", extractionBody)).status,

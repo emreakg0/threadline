@@ -1,3 +1,5 @@
+> **Superseded (2026-12-02):** beta grants, key fingerprints, owner testing and the production-only variables described below were removed. Current configuration is in [RELEASE.md](RELEASE.md#gemini-configuration).
+
 # Phase 2B contract — Gemini, strictly $0
 
 Documentation only. Phase 2A contains no Gemini client, requests, credential reads,

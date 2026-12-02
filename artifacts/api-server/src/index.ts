@@ -4,7 +4,7 @@ import { startWorker } from "./extraction/worker";
 import app from "./app";
 import { pool } from "@workspace/db";
 import { logger } from "./lib/logger";
-import { liveAccess } from "./extraction/gemini";
+import { aiConfiguration, aiLimits, allowedEmails } from "./extraction/ai-config";
 import { ExtractionError } from "./extraction/validation";
 
 const rawPort = process.env["PORT"] ?? "8080";
@@ -19,16 +19,11 @@ for (const name of ['APP_ORIGIN', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'D
  logger.info({ variable: name, present: Boolean(process.env[name]) }, 'Configuration presence');
 }
 // Startup checks configuration locally without contacting the provider.
-if (process.env.NODE_ENV === "production") {
- logger.info({ operatorOptIn: process.env.THREADLINE_PRODUCTION_AI_APPROVED === "true" }, "Production AI opt-in");
-} else {
- try {
-  liveAccess();
-  logger.info({ enabled: true }, "Development Gemini authorization status");
- } catch (error) {
-  logger.info({ enabled: false, code: error instanceof ExtractionError ? error.code : "GATE_CHECK_FAILED" },
-    "Development Gemini authorization status");
- }
+try {
+ aiConfiguration();
+ logger.info({ enabled: true, pilotAccounts: allowedEmails().includes("*") ? "all" : allowedEmails().length, ...aiLimits() }, "AI generation configuration");
+} catch (error) {
+ logger.info({ enabled: false, code: error instanceof ExtractionError ? error.code : "AI_CONFIG_CHECK_FAILED" }, "AI generation configuration");
 }
 try {
  await pool.query('SELECT 1 FROM focus_migrations WHERE name=$1', ['0012_threadline_production_consent']).then(result => { if (!result.rowCount) throw new Error('Migration not applied'); });

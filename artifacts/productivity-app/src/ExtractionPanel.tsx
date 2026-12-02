@@ -5,29 +5,25 @@ import { WorkspaceIcon } from "./WorkspaceIcon";
 export const processingRoute = "#capture/processing/";
 
 const messages: Record<string, string> = {
-  PRODUCTION_AI_DISABLED: "AI planning is off. You can build a plan manually.",
-  PRODUCTION_AI_UNCONFIGURED: "AI planning is temporarily unavailable. You can build a plan manually.",
-  PRODUCTION_AI_COHORT: "This account is outside the AI pilot. You can build a plan manually.",
-  PRODUCTION_AI_CONSENT: "This request did not have valid consent. Open the saved revision to review its status.",
-  BETA_UNAVAILABLE:
-    "Personal beta access is unavailable. You can plan manually.",
-  BETA_LIMIT:
-    "Your approved beta request allowance has been used. You can still plan manually.",
-  CONSENT_REQUIRED:
-    "Confirm that you want to send this saved revision to Google.",
-  LIVE_DISABLED: "AI Action Plan generation is disabled.",
-  THREAD_LIVE_DISABLED: "Action Thread generation is disabled.",
-  THREAD_EVALUATION_LIMIT:
-    "All three Action Thread evaluation requests are used or queued.",
+  AI_DISABLED: "AI planning is turned off right now. You can still build a plan manually.",
+  AI_MISCONFIGURED: "AI planning is temporarily unavailable. You can still build a plan manually.",
+  AI_NOT_ALLOWED: "AI planning isn't enabled for this account yet. You can still build a plan manually.",
+  CONSENT_REQUIRED: "Confirm that you want to send this saved brain dump to Google.",
   THREAD_REQUEST_EXISTS:
-    "This saved revision already has an Action Thread request. Reopen the brain dump to see its status.",
-  FREE_TIER_UNVERIFIED: "The Free Tier authorization could not be verified.",
-  SOURCE_NOT_AUTHORIZED: "This revision is outside the authorized test.",
+    "This saved brain dump already has an Action Thread. Open it to see its status.",
   DAILY_QUOTA:
-    "The daily planning limit has been reached. Limits reset at midnight Pacific time.",
+    "You've used today's AI requests. They reset at midnight Pacific time.",
+  PROJECT_DAILY_QUOTA:
+    "Threadline has reached today's shared AI limit. It resets at midnight Pacific time.",
   QUOTA_EXHAUSTED:
-    "Google declined the request due to quota. AI requests are paused until at least midnight Pacific time.",
-  QUEUE_FULL: "The planning queue is full. Try again after it has cleared.",
+    "Google's free usage limit was reached, so AI requests are paused for now. Try again later.",
+  INPUT_TOO_SHORT:
+    "This is too short to plan from. Add what you want to do and any details you know.",
+  INPUT_UNCLEAR:
+    "This doesn't look like a goal or task yet. Describe what you want to get done. Nothing was sent to Google.",
+  INPUT_INSTRUCTIONS_ONLY:
+    "This text only gives instructions to the AI. Describe a real goal or task instead. Nothing was sent to Google.",
+  QUEUE_FULL: "Several AI requests are already waiting. Try again in a minute.",
   MODEL_UNAVAILABLE: "Google did not make this model available to Threadline.",
   PROVIDER_AUTH: "Google declined access to the model.",
   PROVIDER_REJECTED: "Google rejected the structured planning request.",
@@ -41,7 +37,7 @@ const messages: Record<string, string> = {
   INVALID_JSON: "The response was not valid JSON.",
   INVALID_OUTPUT: "The response did not match the planning format.",
   INVALID_THREAD_SOURCE:
-    "Save a brain dump with text within the planning input limit.",
+    "Save a brain dump with text under 20,000 characters.",
   INVALID_THREAD: "The response did not match the Action Thread format.",
   INVALID_THREAD_STATUS:
     "The response did not contain the expected steps or clarification.",
@@ -66,7 +62,7 @@ const messages: Record<string, string> = {
   STORAGE_OR_PROCESSING_FAILURE: "Threadline could not save the result.",
   OUTCOME_UNCERTAIN: "The worker stopped before it could record the outcome.",
   DOCUMENT_ARCHIVED: "This brain dump was archived.",
-  SOURCE_TOO_LARGE: "This brain dump exceeds the planning input limit.",
+  SOURCE_TOO_LARGE: "This brain dump is too long for AI planning. Shorten it to under 20,000 characters.",
   MODEL_CONFIG_CHANGED: "This run used an older model or format.",
 };
 export function planningMessage(code: string) {
@@ -95,6 +91,7 @@ export function ExtractionPanel({
   const [availability, setAvailability] = useState<{
     enabled: boolean;
     reason?: string;
+    limits?: { daily_limit: number; remaining_today: number };
   }>();
   const [consented, setConsented] = useState(false);
   const [pending, setPending] = useState(false);
@@ -139,13 +136,17 @@ export function ExtractionPanel({
     setPending(true);
     setMessage("");
     try {
-      const run = await api(path, "POST", {
+      const run: { id: string; status: string; error_code?: string } = await api(path, "POST", {
         ...(thread ? {} : { schema_version: version }),
         consent: true,
         source_revision_id: sourceId,
         idempotency_key: (key.current ??= crypto.randomUUID()),
       });
-      if (active.current) {
+      if (active.current && run.status === "failed" && run.error_code?.startsWith("INPUT_")) {
+        // Rejected locally before any provider request; keep the user here to edit.
+        setRunId(run.id);
+        setMessage(planningMessage(run.error_code) ?? "Describe a goal or task to plan.");
+      } else if (active.current) {
         setRunId(run.id);
         // A slow acknowledgement should never pull the user out of another view.
         if (location.hash === originRoute)
@@ -172,14 +173,13 @@ export function ExtractionPanel({
           }
         }
         if (
-          thread &&
           [
-            "THREAD_LIVE_DISABLED",
-            "FREE_TIER_UNVERIFIED",
-            "BETA_UNAVAILABLE",
-            "BETA_LIMIT",
-            "THREAD_EVALUATION_LIMIT",
-            "SOURCE_NOT_AUTHORIZED",
+            "AI_DISABLED",
+            "AI_MISCONFIGURED",
+            "AI_NOT_ALLOWED",
+            "DAILY_QUOTA",
+            "PROJECT_DAILY_QUOTA",
+            "QUOTA_EXHAUSTED",
           ].includes(code)
         ) {
           setAvailability({ enabled: false, reason: code });
@@ -199,9 +199,7 @@ export function ExtractionPanel({
     !runId &&
     !message &&
     (!availability ||
-      ["THREAD_LIVE_DISABLED", "BETA_UNAVAILABLE", "LIVE_DISABLED"].includes(
-        availability.reason ?? "",
-      ))
+      ["AI_DISABLED", "AI_NOT_ALLOWED"].includes(availability.reason ?? ""))
   )
     return null;
   return (
@@ -213,10 +211,10 @@ export function ExtractionPanel({
       {(!thread || !runId) && (
         <p id={availabilityId} className="tl-live-state">
           {availability?.enabled
-            ? "AI sends this saved revision to Google. Google may use Free Tier inputs and outputs to improve its products. " +
-              (thread
-                ? "Use synthetic or approved non-sensitive notes only."
-                : "Avoid sensitive notes.")
+            ? "AI sends this saved brain dump to Google Gemini. Google may use free-tier inputs and outputs to improve its products. Avoid sensitive notes." +
+              (availability.limits
+                ? ` ${availability.limits.remaining_today} of ${availability.limits.daily_limit} AI requests left today.`
+                : "")
             : availability
               ? (planningMessage(availability.reason ?? "") ??
                 "AI planning is unavailable.")
@@ -229,7 +227,7 @@ export function ExtractionPanel({
                 target="_blank"
                 rel="noreferrer"
               >
-                Free Tier terms
+                Gemini API terms
               </a>
             </>
           )}
@@ -244,8 +242,8 @@ export function ExtractionPanel({
             onChange={(e) => setConsented(e.target.checked)}
           />
           {thread
-            ? "I agree to send this saved revision to Google to generate an Action Thread."
-            : "I agree to send this saved revision to Google for action planning."}
+            ? "I agree to send this saved brain dump to Google to generate an Action Thread."
+            : "I agree to send this saved brain dump to Google for action planning."}
           <small>Keep sensitive, confidential, and personal information out of AI submissions. <a href="/privacy" target="_blank" rel="noopener noreferrer">How Gemini handles data</a></small>
         </label>
       )}

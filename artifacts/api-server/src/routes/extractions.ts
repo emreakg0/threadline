@@ -1,10 +1,8 @@
-import { productionMode } from "../extraction/production";
 import { Router } from "express";
 import { pool } from "@workspace/db";
 import { appendEvent, cancel, transaction } from "../extraction/lifecycle";
-import { activeBetaGrant } from "../extraction/beta";
-import { liveAccess } from "../extraction/gemini";
-import { extract } from "../extraction/service";
+import { aiAvailability, extract } from "../extraction/service";
+import { aiConfiguration } from "../extraction/ai-config";
 import { ExtractionError } from "../extraction/validation";
 export const validId = (id: unknown): id is string =>
   typeof id === "string" &&
@@ -22,10 +20,7 @@ function publicRun({
 }: Record<string, unknown>) {
   return run;
 }
-export function planningAdmission(
-  providerCheck: (sourceId?: string, version?: 2, user?: string) => void,
-  mode: "gemini" | "mock",
-) {
+export function planningAdmission(mode: "gemini" | "mock") {
   const router = Router();
   router.post("/", async (req, res) => {
     const b = req.body;
@@ -52,11 +47,9 @@ export function planningAdmission(
       return;
     }
     try {
-      const production = mode === "gemini" && productionMode();
-      providerCheck(b.source_revision_id, 2, res.locals.userId);
+      if (mode === "gemini") aiConfiguration();
       if (b.consent !== true)
         throw new ExtractionError("CONSENT_REQUIRED", 400);
-      const grant = production ? undefined : await activeBetaGrant(res.locals.userId);
       if (b.schema_version === 1)
         throw new ExtractionError("PLANNING_SCHEMA_REQUIRED", 400);
       const run = await extract(
@@ -65,8 +58,6 @@ export function planningAdmission(
         b.idempotency_key,
         mode,
         2,
-        grant,
-        production,
       );
       res.status(202).json(publicRun(run));
     } catch (e) {
@@ -85,19 +76,12 @@ export function planningAdmission(
       res.status(400).json({ error: "Invalid source revision ID" });
       return;
     }
-    try {
-      providerCheck(req.query.source_revision_id as string | undefined, 2, res.locals.userId);
-      if (mode === "mock" || !productionMode()) await activeBetaGrant(res.locals.userId);
-      res.json({ enabled: true });
-    } catch (e) {
-      if (!(e instanceof ExtractionError)) throw e;
-      res.json({ enabled: false, reason: e.code });
-    }
+    res.json(await aiAvailability(res.locals.userId, mode));
   });
   return router;
 }
 const router = Router();
-router.use(planningAdmission(liveAccess, "gemini"));
+router.use(planningAdmission("gemini"));
 router.get("/:id/progress", async (req, res) => {
   if (!validId(req.params.id)) {
     res.status(400).json({ error: "Invalid run ID" });

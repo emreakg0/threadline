@@ -16,7 +16,11 @@ pnpm --filter @workspace/api-server dev
 pnpm --filter @workspace/productivity-app dev
 ```
 
-Vite sends API requests to port 8080. The demo and policy pages also work without Google credentials. The default install leaves Gemini disabled.
+Vite sends API requests to port 8080. The demo and policy pages also work without Google credentials.
+
+## AI (optional)
+
+AI Action Plans and Action Threads use Gemini. Set `GEMINI_API_KEY`, `THREADLINE_AI_ENABLED=true` and `THREADLINE_AI_ALLOWED_EMAILS` (verified Google emails, or `*`). Everything else has safe defaults: 20 requests per user and 200 per project per day, 10 per minute, no automatic resend, and a pause after a Google 429. Obvious nonsense is rejected locally before Gemini is contacted. AI is off by default; see [RELEASE.md](RELEASE.md#gemini-configuration).
 
 ## Verification
 

@@ -9,8 +9,8 @@ export const kinds = [
 ] as const;
 export const formats = {
   1: { pipeline: "2c-1", prompt: "extractive-1" },
-  2: { pipeline: "plan-2", prompt: "grounded-plan-4" },
-  3: { pipeline: "action-thread-3", prompt: "action-thread-1" },
+  2: { pipeline: "plan-2", prompt: "grounded-plan-5" },
+  3: { pipeline: "action-thread-3", prompt: "action-thread-2" },
 } as const;
 export type SchemaVersion = keyof typeof formats;
 type BlockSchemaVersion = Exclude<SchemaVersion, 3>;

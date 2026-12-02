@@ -1,12 +1,10 @@
-import { productionMode } from "../extraction/production";
 import { Router, type ErrorRequestHandler } from "express";
 import { pool } from "@workspace/db";
 import { validThreadNodeId } from "../action-thread/contract";
 import { getActionThread, listActionThreads } from "../action-thread/store";
 import { readProgress, transitionThread, type ThreadOperation } from "../action-thread/progress";
-import { activeBetaGrant, requireThreadEvaluationCapacity } from "../extraction/beta";
-import { liveAccess } from "../extraction/gemini";
-import { extract } from "../extraction/service";
+import { aiAvailability, extract } from "../extraction/service";
+import { aiConfiguration } from "../extraction/ai-config";
 import { bounded, exact, ExtractionError } from "../extraction/validation";
 import { cursor, validId, validIdempotencyKey } from "./extractions";
 
@@ -70,17 +68,15 @@ export function actionThreadRouter(mode: "gemini" | "mock" = "gemini") {
     fields(body, ["source_revision_id", "idempotency_key", "consent"]);
     const { source_revision_id, idempotency_key, consent } = body;
     if (!validId(source_revision_id) || !validIdempotencyKey(idempotency_key)) invalid();
+    if (mode === "gemini") aiConfiguration();
     if (consent !== true) throw new ExtractionError("CONSENT_REQUIRED", 400);
     const user = res.locals.userId;
     await requireOwnedRevision(user, source_revision_id);
-    const production = mode === "gemini" && productionMode();
-    if (mode === "gemini") liveAccess(source_revision_id, 3, user);
-    // A replay of an admitted key can return its existing run at quota.
-    const grant = production ? undefined : await activeBetaGrant(user, { allowExhausted: mode === "gemini" });
-    const run = await extract(user, source_revision_id, idempotency_key, mode, 3, grant, production);
+    const run = await extract(user, source_revision_id, idempotency_key, mode, 3);
     res.status(202).json({
       id: run.id,
       status: run.status,
+      error_code: run.error_code,
       source_revision_id: run.source_revision_id,
       schema_version: run.schema_version,
     });
@@ -90,17 +86,7 @@ export function actionThreadRouter(mode: "gemini" | "mock" = "gemini") {
     if (!validId(sourceId)) invalid();
     const user = res.locals.userId;
     await requireOwnedRevision(user, sourceId);
-    try {
-      if (mode === "gemini") liveAccess(sourceId, 3, user);
-      if (mode === "mock" || !productionMode()) {
-        await activeBetaGrant(user);
-        if (mode === "gemini") await requireThreadEvaluationCapacity();
-      }
-      res.json({ enabled: true });
-    } catch (error) {
-      if (!(error instanceof ExtractionError)) throw error;
-      res.json({ enabled: false, reason: error.code });
-    }
+    res.json(await aiAvailability(user, mode));
   });
   router.get("/", async (req, res) => {
     const offset = cursor(req.query.offset);

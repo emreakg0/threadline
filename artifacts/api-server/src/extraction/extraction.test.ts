@@ -299,7 +299,7 @@ try {
 }
 await assert.rejects(
   gemini.generate(source),
-  (e: ExtractionError) => e.code === "LIVE_DISABLED",
+  (e: ExtractionError) => e.code === "AI_DISABLED",
 );
 const schema = "extraction_test_" + randomUUID().replaceAll("-", "");
 process.env.PGOPTIONS = `-c search_path=${schema}`;

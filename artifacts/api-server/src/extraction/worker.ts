@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { pool } from "@workspace/db";
 import {
   gemini,
-  liveAccess,
   ProviderRequestError,
   ProviderQuotaError,
   type Adapter,
@@ -181,11 +180,7 @@ export async function fail(r: Claim, error: unknown, rolledBack = false) {
   });
 }
 export async function processOne(adapter: Adapter = gemini, id?: string) {
-  const r = await claim(
-    adapter.mode,
-    id,
-    adapter.mode === "gemini" ? liveAccess : undefined,
-  );
+  const r = await claim(adapter.mode, id);
   if (!r) return false;
   const controller = new AbortController();
   const timer = setInterval(() => {
@@ -199,7 +194,6 @@ export async function processOne(adapter: Adapter = gemini, id?: string) {
   let abortListener: () => void = () => {};
   let rolledBack = false;
   try {
-    if (adapter.mode === "gemini") liveAccess(r.source_revision_id, r.schema_version, r.user_id);
     await transaction(async (c) => {
       if (!(await owned(c, r))) throw new ExtractionError("STALE_LEASE");
       await requireActivePlanSource(c, r);
