@@ -3,7 +3,8 @@
 # advisory, publisher/provenance and artifact. Record rationale and expiry in
 # SECURITY_AUDIT.md; remove after cooldown. Never exempt an entire scope.
 minimumReleaseAge: 10080
-minimumReleaseAgeExclude: []
+minimumReleaseAgeExclude:
+  - cross-spawn@7.1.2
 blockExoticSubdeps: true
 trustPolicy: no-downgrade
 trustPolicyExclude: []
@@ -60,6 +61,7 @@ overrides:
   "zod@^4": "^4.6.6"
   "undici@^7": "^7.30.1"
   "brace-expansion@^5": "^5.0.12"
+  "cross-spawn@^7": "7.1.2"
   # replit uses linux-x64 only, we can exclude all other platforms
   "esbuild>@esbuild/darwin-arm64": "-"
   "esbuild>@esbuild/darwin-x64": "-"

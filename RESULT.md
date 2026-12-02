@@ -1,3 +1,13 @@
+# Threadline cross-spawn security update
+
+Pinned both transitive `cross-spawn` paths from 7.0.6 to 7.1.2 to resolve the Windows command-injection advisory. The release also includes the follow-up security fix and a Windows PATH compatibility fix. The exact-version release-age exception and artifact review are recorded in [SECURITY_AUDIT.md](SECURITY_AUDIT.md). [GitHub advisory](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) · [Upstream release](https://github.com/moxystudio/node-cross-spawn/releases/tag/v7.1.2)
+
+The pinned pnpm frozen install, Linux spawn check through both consumers, supply-chain fixtures, frontend and frontend security tests, offline API suites with isolated PostgreSQL fixtures, workspace typecheck and both release builds passed. `pnpm audit` reported no known vulnerabilities. Windows execution remains unverified.
+
+The GitHub destination reports `isPrivate: false`, and the full-history secret audit reported the two previously documented findings in retained blob `058079db114e`. The current-file audit passed. The milestone stays local pending private destination and history-audit clearance.
+
+Remove the release-age exception from `pnpm-workspace.yaml` and its expected entry from `scripts/test-supply-chain.py` on or after 2026-12-06 03:57:01 UTC. Keep the patched pin and rerun the supply-chain tests and frozen install.
+
 # Threadline — How It Works provenance, clarification UX, Gemini labels, and input screening
 
 Completed a focused UX and reliability pass across How It Works trace provenance, clarification-needed Action Threads, factual Gemini dispatch labels, and deterministic nonsense screening:

@@ -587,3 +587,10 @@ The release supports an opt-in using the existing Gemini key and one verified Go
 - Automated verification: `NODE_ENV=development pnpm --filter @workspace/api-server run test:offline`, `pnpm --filter @workspace/productivity-app test`, `pnpm --filter @workspace/productivity-app test:security`, `pnpm typecheck`, frontend/API builds, `node lib/db/scripts/release-smoke.mjs`, and `python3 scripts/secret-audit.py --current-only` passed.
 - Not verified: headless browser visual checks on the updated UI screens or live external Gemini requests.
 - Next task: resolve the pre-push visibility blocker (`gh repo view emreakg0/threadline --json isPrivate` reports `false`, while `AGENTS.md` requires confirming private status or explicit owner approval before pushing to `origin`), then push and run browser/live acceptance.
+
+## 2026-12-02 — cross-spawn security update
+
+- Both dependency paths (`cross-env` and `execa`) now resolve to `cross-spawn@7.1.2`. The exact-version release-age exception is documented with upstream artifact evidence in [SECURITY_AUDIT.md](SECURITY_AUDIT.md). [GitHub advisory](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
+- Frozen installation, Linux spawn smoke checks, supply-chain tests, frontend and security tests, offline API/PostgreSQL tests, workspace typecheck and release builds passed. `pnpm audit` reported no known vulnerabilities. Windows execution remains unverified.
+- The GitHub destination reports public visibility. The current-file secret audit passed, and the full-history audit still flags two previously documented findings in retained blob `058079db114e`. The milestone stays local pending private destination and history-audit clearance.
+- Next dependency task is to remove the release-age exception and fixture expectation on or after 2026-12-06 03:57:01 UTC, then rerun the frozen install and supply-chain tests. See [RESULT.md](RESULT.md).

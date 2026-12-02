@@ -26,7 +26,7 @@ assert subprocess.check_output(['pnpm', '--version'], text=True).strip() == '10.
 assert config('minimumReleaseAge') == 10080
 assert config('blockExoticSubdeps') is True
 assert config('trustPolicy') == 'no-downgrade'
-assert config('minimumReleaseAgeExclude') == []
+assert config('minimumReleaseAgeExclude') == ['cross-spawn@7.1.2']
 assert config('trustPolicyExclude') == []
 assert subprocess.check_output(['npm', 'config', 'get', 'min-release-age'], cwd=ROOT, env=CLEAN_ENV, text=True).strip() == '7'
 

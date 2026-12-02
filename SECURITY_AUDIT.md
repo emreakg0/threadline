@@ -20,13 +20,19 @@ No blanket Semgrep suppressions were added. The user report labeled the findings
 
 ## Supported configuration
 
-pnpm-workspace.yaml holds `minimumReleaseAge: 10080`, `minimumReleaseAgeExclude: []`, `blockExoticSubdeps: true`, `trustPolicy: no-downgrade`, `trustPolicyExclude: []`, `engineStrict: true` and `packageManagerStrictVersion: true`. Existing peer behavior is preserved; strictPeerDependencies moved from .npmrc to YAML. The existing dependency build-script allowlist remains in place.
+pnpm-workspace.yaml holds `minimumReleaseAge: 10080`, `blockExoticSubdeps: true`, `trustPolicy: no-downgrade`, `trustPolicyExclude: []`, `engineStrict: true` and `packageManagerStrictVersion: true`. Active `minimumReleaseAgeExclude` entries are listed below. Existing peer behavior is preserved; strictPeerDependencies moved from .npmrc to YAML. The existing dependency build-script allowlist remains in place.
 
-.npmrc holds npm's `min-release-age=7`; its unit is DAYS, while pnpm's YAML unit is MINUTES. Version-specific settings were confirmed in installed implementations and targeted `config get` output, not merely written into config. Newer controls such as trustPolicyIgnoreAfter (10.27+) and trustLockfile were deliberately not added to 10.26.1. No existing dependency versions, integrity hashes or lockfile content changed.
+.npmrc holds npm's `min-release-age=7`; its unit is DAYS, while pnpm's YAML unit is MINUTES. Version-specific settings were confirmed in installed implementations and targeted `config get` output, not merely written into config. Newer controls such as trustPolicyIgnoreAfter (10.27+) and trustLockfile were deliberately not added to 10.26.1.
 
 ## Urgent security-patch exceptions
 
-No active release-age or trust exceptions are required. If cooldown blocks a necessary fix:
+The active release-age exception is `cross-spawn@7.1.2`. Remove the exception and update the expected inventory in `scripts/test-supply-chain.py` on or after **2026-12-06 03:57:01 UTC**. The Threadline maintainer owns removal.
+
+The pin covers both transitive 7.x consumers (`cross-env` and `execa`). Version 7.1.0 fixes the reported Windows command injection, 7.1.1 fixes a related bypass, and 7.1.2 restores compatibility for batch files resolved through PATH. [Reported advisory](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) · [Follow-up advisory](https://github.com/advisories/GHSA-w3gc-668g-rf8f) · [Upstream release](https://github.com/moxystudio/node-cross-spawn/releases/tag/v7.1.2)
+
+The registry records publication on 2026-11-29 at 03:57:00.653 UTC by `satazor`, who also published 7.0.6 and tagged 7.1.2 upstream. The downloaded tarball matched the registry SHA-512 integrity and verified against an npm registry signing key. Every shipped file matched the upstream tag at `9bfd202a902078177b7e80d5eed4514ee6efc2d0`. Registry metadata carries no build provenance attestation for either version. The release has no consumer install hooks and keeps its existing dependency ranges. [Registry metadata](https://registry.npmjs.org/cross-spawn/7.1.2)
+
+If cooldown blocks a necessary fix:
 
 1. Review the advisory, affected range, publisher/provenance, release source and distributed artifact; assess waiting risk against intake risk.
 2. Pin the patched version and add only `package-name@exact.version` to minimumReleaseAgeExclude. Record advisory, reason, reviewed evidence, owner and removal date here. An age exception does not disable trust checks or exempt the package's dependencies.
