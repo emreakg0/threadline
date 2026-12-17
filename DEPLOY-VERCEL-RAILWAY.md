@@ -17,7 +17,7 @@ This configuration preserves the existing same-origin API design and runs the ex
 
 ## Vercel
 
-Import the deployment branch as a GitHub project using the repository root as Root Directory, Vite as the framework, Node.js 24.x, and the existing pnpm version. The vercel.ts file sets build/install/output and rewrites. Set THREADLINE_BACKEND_ORIGIN to the public Railway HTTPS origin (no credentials or paths). This is a public routing value, not a secret. Set it for the deployment environment before building. Use a stable Vercel hostname for the OAuth callback; arbitrary preview URLs are not authorized origins.
+Import the deployment branch as a GitHub project using the repository root as Root Directory, Vite as the framework, Node.js 24.x, and the existing pnpm version. The `vercel.json` file sets build/install/output, same-origin API rewrites to the current public Railway HTTPS origin, and security headers. If the Railway API hostname changes, update the rewrite destination in `vercel.json`. This routing address is public and requires no secret. Use a stable Vercel hostname for the OAuth callback; arbitrary preview URLs are not authorized origins.
 
 The root, /demo, /privacy and /terms are served by Vercel. The /api path is rewritten to Railway on the original browser origin. Existing host-only Secure/SameSite=Lax cookies and exact Origin write checks must survive the proxy. Keep the explicit page rewrites so nonexistent paths and secret-file probes return 404; routes within the workspace use hashes.
 
